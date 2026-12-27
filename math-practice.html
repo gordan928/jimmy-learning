@@ -215,6 +215,29 @@
   .step.s4 p{ font-weight:900; font-size:17.5px; color:#fed7aa; }
   .board-actions{ padding:14px 18px; border-top:1.5px dashed rgba(169,194,236,.35); display:flex; flex-wrap:wrap; gap:10px; }
 
+  /* ---------- weakness analysis ---------- */
+  .sec-stats{ display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 16px; }
+  .sec-stat{ flex:1 1 150px; border:1px solid var(--border,#334155); border-radius:12px;
+    padding:10px 14px; background:var(--surface,#1e293b); }
+  .sec-stat .t{ font-weight:800; }
+  .sec-stat .n{ color:var(--muted); font-size:14px; line-height:1.6; }
+  .weak-concept{ border-left:4px solid var(--orange,#f97316); padding:8px 12px; margin-top:10px;
+    background:var(--surface,#1e293b); border-radius:0 12px 12px 0; }
+  .weak-concept .t{ font-weight:800; }
+  .weak-concept .n{ color:var(--muted); font-size:14px; line-height:1.65; }
+  /* ---------- recent scores ---------- */
+  .scores-box{ margin-top:26px; }
+  .scores-head{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .scores-head h2{ margin:0; }
+  .sync-st{ color:var(--muted); font-size:14px; }
+  .score-row{ display:flex; gap:10px; flex-wrap:wrap; align-items:baseline;
+    padding:10px 14px; margin-top:8px; border:1px solid var(--border,#334155);
+    border-radius:12px; background:var(--surface,#1e293b); }
+  .score-row .sc{ font-weight:800; font-size:20px; color:var(--sky); }
+  .score-row .meta{ color:var(--muted); font-size:14px; }
+  .score-row .sw{ color:#fdba74; font-weight:700; font-size:14px; }
+  .scores-empty{ color:var(--muted); margin-top:10px; }
+  #btn-scores-toggle{ margin-top:12px; }
   /* ---------- result / review ---------- */
   .score-hero{
     margin-top:8px; text-align:center; border:2px solid var(--line); border-radius:22px;
@@ -300,6 +323,12 @@
     <h2>選範圍開始</h2>
     <div class="scope-grid" id="scope-grid"></div>
 
+    <div class="scores-box">
+      <div class="scores-head"><h2>最近成績</h2><span class="sync-st" id="scores-sync">☁️ 同步中…</span></div>
+      <div id="scores-list"></div>
+      <button type="button" class="btn btn-ghost hidden" id="btn-scores-toggle">展開全部成績</button>
+    </div>
+
     <div class="rules">
       <div class="rule">
         <div class="t"><span class="dot" style="background:var(--blue)"></span>逐題作答・即時解析</div>
@@ -378,8 +407,8 @@
     </div>
 
     <div class="weak-box">
-      <h3>要加強的概念</h3>
-      <p>答錯、猜對、不確定的題目都算還沒學穩，概念列在這裡。按「錯題加強 3 題」用相似題再練一次，確認是真的會、不是背答案。</p>
+      <h3>錯題分析</h3>
+      <p>依節別與概念統計答錯、猜對、不確定。最弱概念排前面，按「錯題加強 3 題」優先挑同概念題再練，確認是真的會、不是背答案。</p>
       <div id="weak-area"></div>
       <button type="button" class="btn btn-orange" id="btn-reinforce">錯題加強 3 題</button>
     </div>
@@ -451,6 +480,7 @@ var SCOPES = [
 function shuffled(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
 var CONF_LABEL = {sure:"有把握", unsure:"不確定", guess:"用猜的"};
 var LS_KEY = "jimmy_math_ch4_done_v1";
+var SCORES_KEY = "jimmy_math_scores_v1";
 var SEC_PER_Q = 72;
 
 function $(id){ return document.getElementById(id); }
@@ -473,6 +503,154 @@ function saveDone(scopeId, score){
     all[scopeId] = {score:score, date:todayStr()};
     localStorage.setItem(LS_KEY, JSON.stringify(all));
   }catch(e){}
+}
+
+/* ================= 成績記錄＋雲端同步 =================
+   本機 localStorage jimmy_math_scores_v1（陣列，新→舊，保留50筆）。
+   雲端：Worker /math-scores-state 讀、/math-scores-config 寫 {password,plan:{v:1,scores}}。
+   pull-merge-push：以 id 去重合併、ts 新→舊排序；pull 失敗絕不 push；
+   空資料不覆蓋雲端；push 前再 pull 一次合併。每 5 秒輪詢。 */
+var SCORES_API = "https://jimmy-plan-state-api.gordan928.workers.dev";
+var SCORES_PW = "1234";
+var scoresExpanded = false;
+var scoresPushing = false, scoresPushQueued = false, scoresPushTmr = null;
+
+function loadScores(){
+  try{
+    var a = JSON.parse(localStorage.getItem(SCORES_KEY));
+    return Array.isArray(a) ? a : [];
+  }catch(e){ return []; }
+}
+function saveScores(a){
+  try{ localStorage.setItem(SCORES_KEY, JSON.stringify(a.slice(0,50))); }catch(e){}
+}
+function mergeScores(local, cloud){
+  var byId = {};
+  (cloud||[]).concat(local||[]).forEach(function(r){
+    if(r && r.id) byId[r.id] = r;
+  });
+  return Object.keys(byId).map(function(k){ return byId[k]; })
+    .sort(function(a,b){ return (b.ts||0)-(a.ts||0); }).slice(0,50);
+}
+function scoresSt(t){ var el=$("scores-sync"); if(el) el.textContent=t; }
+function scoresNowT(){
+  var d=new Date();
+  function p(n){ return (n<10?"0":"")+n; }
+  return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());
+}
+function fmtUsed(sec){
+  sec=Math.max(0,Math.round(sec||0));
+  return Math.floor(sec/60)+" 分 "+(sec%60)+" 秒";
+}
+function renderScores(){
+  var list = $("scores-list"); if(!list) return;
+  var scores = loadScores();
+  var btn = $("btn-scores-toggle");
+  if(!scores.length){
+    list.innerHTML = '<p class="scores-empty">還沒有成績記錄，做完一組就會出現在這裡。</p>';
+    btn.classList.add("hidden");
+    return;
+  }
+  var show = scoresExpanded ? scores : scores.slice(0,3);
+  list.innerHTML = show.map(function(r){
+    return '<div class="score-row"><span class="sc">'+esc(r.score)+' 分</span>' +
+      '<span>'+esc(r.scopeName||r.scopeId||"")+'</span>' +
+      '<span class="meta">答對 '+esc(r.right)+'/'+esc(r.total)+' 題・正確率 '+esc(r.accuracy)+'%・用時 '+fmtUsed(r.usedSec)+'</span>' +
+      '<span class="meta">'+esc(r.date||"")+'</span>' +
+      (r.switched ? '<span class="sw">因切換自動交卷</span>' : (r.reason ? '<span class="sw">'+esc(r.reason)+'</span>' : '')) +
+      (r.weak && r.weak.weakConcepts && r.weak.weakConcepts.length
+        ? '<span class="meta">最弱：'+esc(r.weak.weakConcepts[0].s)+' '+esc(r.weak.weakConcepts[0].g)+'</span>' : '') +
+      '</div>';
+  }).join("");
+  if(scores.length > 3){
+    btn.classList.remove("hidden");
+    btn.textContent = scoresExpanded ? "收起成績" : "展開全部成績（共 "+scores.length+" 筆）";
+  }else{
+    btn.classList.add("hidden");
+  }
+}
+function recordScore(scope, right, total, score, usedSec, reason, weak){
+  var now = new Date();
+  function p(n){ return (n<10?"0":"")+n; }
+  var rec = {
+    id: now.getTime()+"-"+Math.random().toString(36).slice(2,8),
+    ts: now.getTime(),
+    date: now.getFullYear()+"/"+(now.getMonth()+1)+"/"+now.getDate()+" "+p(now.getHours())+":"+p(now.getMinutes()),
+    scopeId: scope.id, scopeName: scope.name,
+    total: total, right: right, score: score,
+    accuracy: total ? Math.round(right/total*100) : 0,
+    usedSec: usedSec, reason: reason || "",
+    switched: /切換/.test(reason||""),
+    weak: weak || null
+  };
+  saveScores(mergeScores([rec], loadScores()));
+  renderScores();
+  scheduleScoresPush(500);
+  return rec;
+}
+function unwrapScores(j){
+  if(!j || typeof j!=="object" || Array.isArray(j)) throw new Error("scores format");
+  if(!Object.keys(j).length) return null;
+  var d = (j.state && typeof j.state==="object") ? j.state
+        : (j.data && typeof j.data==="object" && !Array.isArray(j.data)) ? j.data : j;
+  if(!Array.isArray(d.scores)) throw new Error("scores format");
+  return d.scores;
+}
+function pullScoresCloud(){
+  return fetch(SCORES_API+"/math-scores-state?t="+Date.now(), {cache:"no-store"})
+    .then(function(r){
+      if(!r.ok) throw new Error("state "+r.status);
+      return r.json();
+    }).then(function(j){
+      var cloud = unwrapScores(j);
+      return {cloud: cloud, present: !!cloud};
+    });
+}
+function pushScoresNow(){
+  if(scoresPushing){ scoresPushQueued = true; return; }
+  scoresPushing = true; scoresSt("☁️ 同步中…先不要關閉");
+  pullScoresCloud().then(function(fresh){   /* pull 失敗進 catch，絕不 push */
+    var merged = mergeScores(loadScores(), fresh.cloud || []);
+    saveScores(merged); renderScores();
+    if(!merged.length && fresh.cloud && fresh.cloud.length) throw new Error("empty local");
+    if(!merged.length){ scoresSt("☁️ 已同步 "+scoresNowT()); return null; }
+    var body = JSON.stringify({password:SCORES_PW, plan:{v:1, scores:merged}});
+    return fetch(SCORES_API+"/math-scores-config", {
+      method:"POST",
+      keepalive: new Blob([body]).size <= 60000,
+      headers:{"Content-Type":"application/json"}, body:body
+    }).then(function(r){
+      if(!r.ok) throw new Error("config "+r.status);
+      return r.json().catch(function(){ return null; });
+    }).then(function(j){
+      if(j && j.ok===false) throw new Error("config fail");
+      scoresSt("☁️ 已同步 "+scoresNowT());
+    });
+  }).catch(function(e){
+    scoresSt("⚠️ 同步失敗（已存本機，會自動重試）");
+    clearTimeout(scoresPushTmr);
+    scoresPushTmr = setTimeout(pushScoresNow, 15000);
+  }).then(function(){
+    scoresPushing = false;
+    if(scoresPushQueued){ scoresPushQueued=false; scheduleScoresPush(200); }
+  });
+}
+function scheduleScoresPush(ms){
+  clearTimeout(scoresPushTmr);
+  scoresPushTmr = setTimeout(pushScoresNow, ms||800);
+}
+function pullScores(){
+  if(scoresPushing) return;
+  pullScoresCloud().then(function(f){
+    var before = loadScores().length;
+    var merged = mergeScores(loadScores(), f.cloud || []);
+    saveScores(merged); renderScores();
+    scoresSt("☁️ 已同步 "+scoresNowT());
+    /* 雲端尚無資料但本機有成績：推上去建立雲端；本機比雲端多也補推 */
+    if(merged.length && (!f.present || merged.length > (f.cloud||[]).length)) scheduleScoresPush(500);
+  }).catch(function(e){
+    scoresSt("⚠️ 無法連線雲端（顯示本機成績）");
+  });
 }
 
 /* ================= 狀態 ================= */
@@ -515,6 +693,7 @@ function renderHome(){
     btn.addEventListener("click", function(){ startQuiz(sc, "main"); });
     grid.appendChild(btn);
   });
+  renderScores();
   show("home");
 }
 
@@ -743,11 +922,66 @@ function finish(reason){
     return;
   }
   saveDone(state.scope.id, score);
+  var analysis = analyzeWeak(state.questions, state.answers);
+  recordScore(state.scope, right, total, score,
+    total * SEC_PER_Q - Math.max(0, state.timeLeft), state.finishReason,
+    weakSummary(analysis));
   state.mainResult = {
     scope: state.scope, questions: state.questions, answers: state.answers,
-    right: right, total: total, score: score, reason: state.finishReason
+    right: right, total: total, score: score, reason: state.finishReason, analysis: analysis
   };
   renderResult();
+}
+
+
+/* ================= 錯題分析 =================
+   依節別與粗概念群組（q.g）統計；弱點權重：答錯/未答 2、猜對 1、不確定答對 1。 */
+function analyzeWeak(questions, answers){
+  var sections = {}, concepts = {};
+  questions.forEach(function(q, i){
+    var a = answers[i];
+    var kind = !a ? "unanswered" : !a.correct ? "wrong"
+             : a.conf === "guess" ? "guess" : a.conf === "unsure" ? "unsure" : "solid";
+    var sec = sections[q.s] || (sections[q.s] =
+      {s:q.s, total:0, right:0, wrong:0, unanswered:0, guess:0, unsure:0});
+    sec.total++;
+    if(a && a.correct) sec.right++;
+    if(kind !== "solid") sec[kind]++;
+    var g = q.g || q.c;
+    var key = q.s + "|" + g;
+    var con = concepts[key] || (concepts[key] =
+      {s:q.s, g:g, total:0, right:0, wrong:0, unanswered:0, guess:0, unsure:0, weight:0, items:[]});
+    con.total++;
+    if(a && a.correct) con.right++;
+    if(kind !== "solid"){
+      con[kind]++;
+      con.weight += (kind === "wrong" || kind === "unanswered") ? 2 : 1;
+      con.items.push({no:i+1, c:q.c, kind:kind,
+        label:{wrong:"答錯", unanswered:"未答", guess:"猜對", unsure:"不確定"}[kind]});
+    }
+  });
+  var secList = ["4-1","4-2","4-3"].filter(function(x){ return sections[x]; })
+    .map(function(x){
+      var v = sections[x];
+      v.accuracy = v.total ? Math.round(v.right/v.total*100) : 0;
+      return v;
+    });
+  var conList = Object.keys(concepts).map(function(k){ return concepts[k]; })
+    .filter(function(c){ return c.weight > 0; })
+    .sort(function(a,b){ return b.weight-a.weight || b.wrong-a.wrong || a.s.localeCompare(b.s); });
+  return {sections:secList, weakConcepts:conList};
+}
+function weakSummary(analysis){
+  return {
+    sections: analysis.sections.map(function(v){
+      return {s:v.s, total:v.total, right:v.right, wrong:v.wrong,
+              unanswered:v.unanswered, guess:v.guess, unsure:v.unsure, accuracy:v.accuracy};
+    }),
+    weakConcepts: analysis.weakConcepts.slice(0,5).map(function(c){
+      return {s:c.s, g:c.g, total:c.total, wrong:c.wrong, unanswered:c.unanswered,
+              guess:c.guess, unsure:c.unsure, weight:c.weight};
+    })
+  };
 }
 
 function weakItems(questions, answers){
@@ -770,23 +1004,35 @@ function renderResult(){
     esc(r.scope.name) + "・答對 " + r.right + " / " + r.total + " 題" +
     (unanswered ? "・未答 " + unanswered + " 題（算錯）" : "") +
     (r.reason ? '<br><span class="reason">' + esc(r.reason) + "</span>" : "") +
-    "<br>完成標記已記錄，下次在範圍卡上看得到分數和日期。";
+    "<br>成績已記錄並同步雲端，首頁「最近成績」看得到，別台電腦也看得到。";
 
-  var weak = weakItems(r.questions, r.answers);
+  var analysis = r.analysis || analyzeWeak(r.questions, r.answers);
   var area = $("weak-area");
-  if(weak.length === 0){
-    area.innerHTML = '<div class="all-clear">全部有把握答對，這章很穩。還是可以按下面做 3 題相似題確認。</div>';
+  var secHtml = '<div class="sec-stats">' + analysis.sections.map(function(v){
+    return '<div class="sec-stat"><div class="t">' + esc(v.s) + '・正確率 ' + v.accuracy + '%</div>' +
+      '<div class="n">答對 ' + v.right + '/' + v.total + ' 題' +
+      (v.wrong ? '・答錯 ' + v.wrong : '') +
+      (v.unanswered ? '・未答 ' + v.unanswered : '') +
+      (v.guess ? '・猜對 ' + v.guess : '') +
+      (v.unsure ? '・不確定 ' + v.unsure : '') + '</div></div>';
+  }).join("") + '</div>';
+  if(analysis.weakConcepts.length === 0){
+    area.innerHTML = secHtml +
+      '<div class="all-clear">全部有把握答對，這章很穩。還是可以按下面做 3 題相似題確認。</div>';
   }else{
-    var seen = {};
-    var chips = weak.filter(function(w){
-      var key = w.q.c + w.kind;
-      if(seen[key]) return false;
-      seen[key] = true;
-      return true;
-    }).map(function(w){
-      return '<span class="weak-chip ' + w.kind + '">' + esc(w.q.s) + "・" + esc(w.q.c) + "（" + w.label + "）</span>";
+    area.innerHTML = secHtml + analysis.weakConcepts.slice(0,5).map(function(c, rank){
+      var items = c.items.map(function(it){
+        return '第 ' + it.no + ' 題（' + esc(it.c) + '・' + it.label + '）';
+      }).join('、');
+      return '<div class="weak-concept"><div class="t">' + (rank+1) + '. ' +
+        esc(c.s) + '・' + esc(c.g) + '</div>' +
+        '<div class="n">本概念 ' + c.total + ' 題' +
+        (c.wrong ? '・答錯 ' + c.wrong : '') +
+        (c.unanswered ? '・未答 ' + c.unanswered : '') +
+        (c.guess ? '・猜對 ' + c.guess : '') +
+        (c.unsure ? '・不確定 ' + c.unsure : '') +
+        '<br>對應錯題：' + items + '</div></div>';
     }).join("");
-    area.innerHTML = '<div class="weak-list">' + chips + "</div>";
   }
 
   setFilter("all");
@@ -842,23 +1088,32 @@ function renderReview(filter){
 /* ================= 錯題加強 ================= */
 $("btn-reinforce").addEventListener("click", function(){
   var r = state.mainResult;
-  var weak = weakItems(r.questions, r.answers);
-  /* 依錯題所屬節優先排序相似題，湊滿 3 題 */
-  var order = [];
-  weak.forEach(function(w){ if(order.indexOf(w.q.s) === -1) order.push(w.q.s); });
-  ["4-1","4-2","4-3"].forEach(function(s){ if(order.indexOf(s) === -1) order.push(s); });
+  var analysis = r.analysis || analyzeWeak(r.questions, r.answers);
   var seenQ = {}; r.questions.forEach(function(q){ seenQ[q.q]=true; });
   var qs = [];
-  order.forEach(function(s){
-    if(qs.length>=3) return;
-    var pool = shuffled(QUESTIONS.filter(function(q){ return q.s===s && !seenQ[q.q]; }));
-    if(pool.length){ qs.push(pool[0]); seenQ[pool[0].q]=true; }
-  });
-  while(qs.length<3){
-    var rest = shuffled(QUESTIONS.filter(function(q){ return !seenQ[q.q]; }));
-    if(!rest.length) break;
-    qs.push(rest[0]); seenQ[rest[0].q]=true;
+  function take(pool){
+    pool = shuffled(pool.filter(function(q){ return !seenQ[q.q]; }));
+    if(pool.length && qs.length < 3){ qs.push(pool[0]); seenQ[pool[0].q]=true; return true; }
+    return false;
   }
+  /* 1) 最弱概念各挑 1 題同概念（q.g 相同） */
+  analysis.weakConcepts.forEach(function(c){
+    if(qs.length >= 3) return;
+    take(QUESTIONS.filter(function(q){ return q.s===c.s && (q.g||q.c)===c.g; }));
+  });
+  /* 2) 還沒湊滿：同概念再補 */
+  analysis.weakConcepts.forEach(function(c){
+    while(qs.length < 3 &&
+          take(QUESTIONS.filter(function(q){ return q.s===c.s && (q.g||q.c)===c.g; }))){}
+  });
+  /* 3) 同節補滿，最後全題庫補滿 */
+  var secs = [];
+  analysis.weakConcepts.forEach(function(c){ if(secs.indexOf(c.s)===-1) secs.push(c.s); });
+  ["4-1","4-2","4-3"].forEach(function(x){ if(secs.indexOf(x)===-1) secs.push(x); });
+  secs.forEach(function(sec){
+    while(qs.length < 3) { if(!take(QUESTIONS.filter(function(q){ return q.s===sec; }))) break; }
+  });
+  while(qs.length < 3){ if(!take(QUESTIONS)) break; }
   startQuiz(r.scope, "reinforce", qs);
 });
 
@@ -946,7 +1201,13 @@ $("btn-leave-go").addEventListener("click", function(){
   finish("中途離開，自動交卷");
 });
 
+$("btn-scores-toggle").addEventListener("click", function(){
+  scoresExpanded = !scoresExpanded;
+  renderScores();
+});
 renderHome();
+pullScores();
+setInterval(pullScores, 5000);
 </script>
 </body>
 </html>
