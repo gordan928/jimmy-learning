@@ -564,7 +564,7 @@ function saveDone(scopeId, score){
 var SCORES_API = "https://jimmy-plan-state-api.gordan928.workers.dev";
 /* 成績清除標記：此時間（含）以前的成績一律丟棄，舊裝置本機舊記錄不會再推回雲端。
    雲端 plan 亦帶 clearedAt，兩邊取較大者；進度長條 seenAll 由成績推導，隨之歸零。 */
-var SCORES_CLEARED_AT = 1798419766613;
+var SCORES_CLEARED_AT = 1798422527807;
 var SCORES_EPOCH_KEY = "jimmy_math_scores_epoch_v1";
 function scoresEpoch(){
   var e = SCORES_CLEARED_AT;
