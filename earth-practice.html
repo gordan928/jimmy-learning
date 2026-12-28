@@ -323,7 +323,7 @@
   <section id="view-home">
     
     <h1>Jimmy 地科練習<br><span class="hl">颱風・海洋・氣候變遷・永續</span></h1>
-    <p class="sub">龍騰版高一上・3-5 颱風／第 4 章海洋／第 6 章氣候變遷／第 7 章永續發展。題庫共 215 題（颱風 24 題、海洋 85 題、氣候變遷 85 題、永續 21 題），普通高中原卷、一般程度為主，每題標明來源。</p>
+    <p class="sub">龍騰版高一上・3-5 颱風／第 4 章海洋／第 6 章氣候變遷／第 7 章永續發展。題庫共 247 題（颱風 28 題、海洋 91 題、氣候變遷 100 題、永續 28 題），普通高中原卷、一般程度為主、缺口以自編基礎題補，每題標明來源。</p>
     <div class="sample-note">題目拆自 8 份普通高中原卷（多選改為四選一，保留原意），答案逐題核對；疑慮題已排除。每次隨機抽題，錯題加強從題庫挑同節相似題。</div>
 
     <h2>選範圍開始</h2>
@@ -493,10 +493,10 @@
 var QUESTIONS = window.JIMMY_EARTH_QUESTIONS || [];
 var SCOPES = [
  {id:"all", tag:"全部範圍", name:"地科全範圍", desc:"隨機 32 題（每節 8 題）・39 分鐘", secs:["3-5","4","6","7"], draw:32},
- {id:"3-5", tag:"3-5", name:"颱風", desc:"題庫 24 題・隨機 24 題・29 分鐘", secs:["3-5"], draw:24},
- {id:"4", tag:"第4章", name:"海洋", desc:"題庫 85 題・隨機 25 題・30 分鐘", secs:["4"], draw:25},
- {id:"6", tag:"第6章", name:"氣候變遷", desc:"題庫 85 題・隨機 25 題・30 分鐘", secs:["6"], draw:25},
- {id:"7", tag:"第7章", name:"永續發展", desc:"題庫 21 題・隨機 21 題・26 分鐘", secs:["7"], draw:21}
+ {id:"3-5", tag:"3-5", name:"颱風", desc:"題庫 28 題・隨機 25 題・30 分鐘", secs:["3-5"], draw:25},
+ {id:"4", tag:"第4章", name:"海洋", desc:"題庫 91 題・隨機 25 題・30 分鐘", secs:["4"], draw:25},
+ {id:"6", tag:"第6章", name:"氣候變遷", desc:"題庫 100 題・隨機 25 題・30 分鐘", secs:["6"], draw:25},
+ {id:"7", tag:"第7章", name:"永續發展", desc:"題庫 28 題・隨機 25 題・30 分鐘", secs:["7"], draw:25}
 ];
 function shuffled(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
 var CONF_LABEL = {sure:"有把握", unsure:"不確定", guess:"用猜的"};
@@ -610,6 +610,21 @@ function seenQids(){
     (r.seenAll||[]).forEach(function(id){ seen[id]=true; });
   });
   return seen;
+}
+/* 新題優先：抽題先抽沒做過的，題庫抽完才重複；選項順序每次洗牌。 */
+function drawPool(pool, n){
+  var seen = seenQids();
+  var fresh = [], done = [];
+  pool.forEach(function(q){ (seen[qid(q)] ? done : fresh).push(q); });
+  return shuffled(fresh).concat(shuffled(done)).slice(0, n);
+}
+function withShuffledOptions(q){
+  var order = shuffled(q.o.map(function(_, i){ return i; }));
+  var copy = {};
+  for(var k in q) copy[k] = q[k];
+  copy.o = order.map(function(i){ return q.o[i]; });
+  copy.a = order.indexOf(q.a);
+  return copy;
 }
 function progressFor(secs, seen){
   var total = 0, done = 0;
@@ -803,14 +818,12 @@ function startQuiz(scope, mode, customQuestions){
   state.groupNote = "";
   if(customQuestions){ state.questions = customQuestions; }
   else if(scope.groups && scope.groups.length){
-    var todayPool = shuffled(QUESTIONS.filter(function(q){ return scope.groups.indexOf(q.g) !== -1; }));
     var need = scope.draw || 25;
-    state.questions = todayPool.slice(0, need);
+    state.questions = drawPool(QUESTIONS.filter(function(q){ return scope.groups.indexOf(q.g) !== -1; }), need);
     state.groupNote = "今日小節：" + scope.groups.join("、");
     if(state.questions.length < need){
       var learned = (scope.learned||[]).filter(function(g){ return scope.groups.indexOf(g)===-1; });
-      var fill = shuffled(QUESTIONS.filter(function(q){ return learned.indexOf(q.g) !== -1; }));
-      var added = fill.slice(0, need - state.questions.length);
+      var added = drawPool(QUESTIONS.filter(function(q){ return learned.indexOf(q.g) !== -1; }), need - state.questions.length);
       if(added.length){ state.questions = shuffled(state.questions.concat(added)); state.groupNote += "（今日小節題目不足，補 " + added.length + " 題前面已學概念）"; }
     }
   }
@@ -819,10 +832,11 @@ function startQuiz(scope, mode, customQuestions){
       return shuffled(QUESTIONS.filter(function(q){return q.s===s;})).slice(0, Math.floor((scope.draw||30)/scope.secs.length) + (scope.secs.indexOf(s) < ((scope.draw||30)%scope.secs.length) ? 1 : 0));
     })));
   } else {
-    state.questions = shuffled(QUESTIONS.filter(function(q){
+    state.questions = drawPool(QUESTIONS.filter(function(q){
       return scope.secs.indexOf(q.s) !== -1;
-    })).slice(0, scope.draw || 25);
+    }), scope.draw || 25);
   }
+  state.questions = state.questions.map(withShuffledOptions);
   state.idx = 0;
   state.answers = state.questions.map(function(){ return null; });
   state.timeLeft = state.questions.length * SEC_PER_Q;
@@ -1355,8 +1369,10 @@ function startFromDeepLink(){
 }
 
 renderHome();
-pullScores();
-startFromDeepLink();
+var deepLinkStarted = false;
+function goDeepLink(){ if(deepLinkStarted) return; deepLinkStarted = true; startFromDeepLink(); }
+try{ pullScoresCloud().then(function(f){ var merged = mergeScores(loadScores(), f.cloud || []); saveScores(merged); renderScores(); goDeepLink(); }, goDeepLink); }catch(e){ goDeepLink(); }
+setTimeout(goDeepLink, 2500);
 setInterval(pullScores, 5000);
 </script>
 </body>

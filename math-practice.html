@@ -323,7 +323,7 @@
   <section id="view-home">
     
     <h1>Jimmy 數學練習<br>第 4 章 <span class="hl">直線與圓</span></h1>
-    <p class="sub">翰林版高一上・4-1 直線方程式／4-2 直線方程式的應用／4-3 圓與直線的關係。題庫共 231 題（4-1 47 題、4-2 79 題、4-3 105 題），皆拆自各校段考原卷，每題標明來源。</p>
+    <p class="sub">翰林版高一上・4-1 直線方程式／4-2 直線方程式的應用／4-3 圓與直線的關係。題庫共 273 題（4-1 75 題、4-2 93 題、4-3 105 題），原卷題拆自各校段考、缺口以自編基礎題補，每題標明來源。</p>
     <div class="sample-note">題目拆自 11 份各校原卷（多選／填充改為四選一，保留原意），答案逐題核對；疑慮題已排除。每次隨機抽題，錯題加強從題庫挑同節相似題。</div>
 
     <h2>選範圍開始</h2>
@@ -352,7 +352,7 @@
 
     <div class="source-box">
       <h3>題源說明</h3>
-      <p>題庫 231 題拆自：113北一女中、113新竹高中、113中山女高、113武陵高中、113彰化女中、113竹科實中、112新竹高中、112中山女高、113師大附中、114高雄女中第三次段考、115北一女中第二次段考、114台南二中第二次段考、112台南二中第二次段考、114小港高中第三次段考、114臺東高中期末考。每題右上角標來源學校與學年；圖形題使用原卷裁圖。</p>
+      <p>題庫原卷題拆自：113北一女中、113新竹高中、113中山女高、113武陵高中、113彰化女中、113竹科實中、112新竹高中、112中山女高、113師大附中、114高雄女中第三次段考、115北一女中第二次段考、114台南二中第二次段考、112台南二中第二次段考、114小港高中第三次段考、114臺東高中期末考。每題右上角標來源學校與學年；圖形題使用原卷裁圖。</p>
     </div></section>
 
   <!-- ================= QUIZ ================= -->
@@ -431,7 +431,7 @@
 
     <div class="source-box">
       <h3>題源說明</h3>
-      <p>題庫 231 題拆自：113北一女中、113新竹高中、113中山女高、113武陵高中、113彰化女中、113竹科實中、112新竹高中、112中山女高、113師大附中、114高雄女中第三次段考、115北一女中第二次段考、114台南二中第二次段考、112台南二中第二次段考、114小港高中第三次段考、114臺東高中期末考。每題右上角標來源學校與學年；圖形題使用原卷裁圖。</p>
+      <p>題庫 273 題拆自：113北一女中、113新竹高中、113中山女高、113武陵高中、113彰化女中、113竹科實中、112新竹高中、112中山女高、113師大附中、114高雄女中第三次段考、115北一女中第二次段考、114台南二中第二次段考、112台南二中第二次段考、114小港高中第三次段考、114臺東高中期末考。每題右上角標來源學校與學年；圖形題使用原卷裁圖。</p>
     </div><div class="foot-actions">
       <button type="button" class="btn btn-primary" id="btn-again">再練一次同範圍</button>
       <button type="button" class="btn btn-ghost" id="btn-home">回練習頁</button>
@@ -493,8 +493,8 @@
 var QUESTIONS = window.JIMMY_MATH_QUESTIONS || [];
 var SCOPES = [
  {id:"all", tag:"全部範圍", name:"第 4 章全範圍", desc:"隨機 30 題（每節 10 題）・36 分鐘", secs:["4-1","4-2","4-3"], draw:30},
- {id:"4-1", tag:"4-1", name:"直線方程式", desc:"題庫 47 題・隨機 25 題・30 分鐘", secs:["4-1"], draw:25},
- {id:"4-2", tag:"4-2", name:"直線方程式的應用", desc:"題庫 79 題・隨機 25 題・30 分鐘", secs:["4-2"], draw:25},
+ {id:"4-1", tag:"4-1", name:"直線方程式", desc:"題庫 75 題・隨機 25 題・30 分鐘", secs:["4-1"], draw:25},
+ {id:"4-2", tag:"4-2", name:"直線方程式的應用", desc:"題庫 93 題・隨機 25 題・30 分鐘", secs:["4-2"], draw:25},
  {id:"4-3", tag:"4-3", name:"圓與直線的關係", desc:"題庫 105 題・隨機 25 題・30 分鐘", secs:["4-3"], draw:25}
 ];
 function shuffled(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
@@ -626,6 +626,21 @@ function seenQids(){
     (r.seenAll||[]).forEach(function(id){ seen[id]=true; });
   });
   return seen;
+}
+/* 新題優先：抽題先抽沒做過的，題庫抽完才重複；選項順序每次洗牌。 */
+function drawPool(pool, n){
+  var seen = seenQids();
+  var fresh = [], done = [];
+  pool.forEach(function(q){ (seen[qid(q)] ? done : fresh).push(q); });
+  return shuffled(fresh).concat(shuffled(done)).slice(0, n);
+}
+function withShuffledOptions(q){
+  var order = shuffled(q.o.map(function(_, i){ return i; }));
+  var copy = {};
+  for(var k in q) copy[k] = q[k];
+  copy.o = order.map(function(i){ return q.o[i]; });
+  copy.a = order.indexOf(q.a);
+  return copy;
 }
 function progressFor(secs, seen){
   var total = 0, done = 0;
@@ -820,14 +835,12 @@ function startQuiz(scope, mode, customQuestions){
   state.groupNote = "";
   if(customQuestions){ state.questions = customQuestions; }
   else if(scope.groups && scope.groups.length){
-    var todayPool = shuffled(QUESTIONS.filter(function(q){ return scope.groups.indexOf(q.g) !== -1; }));
     var need = scope.draw || 25;
-    state.questions = todayPool.slice(0, need);
+    state.questions = drawPool(QUESTIONS.filter(function(q){ return scope.groups.indexOf(q.g) !== -1; }), need);
     state.groupNote = "今日小節：" + scope.groups.join("、");
     if(state.questions.length < need){
       var learned = (scope.learned||[]).filter(function(g){ return scope.groups.indexOf(g)===-1; });
-      var fill = shuffled(QUESTIONS.filter(function(q){ return learned.indexOf(q.g) !== -1; }));
-      var added = fill.slice(0, need - state.questions.length);
+      var added = drawPool(QUESTIONS.filter(function(q){ return learned.indexOf(q.g) !== -1; }), need - state.questions.length);
       if(added.length){ state.questions = shuffled(state.questions.concat(added)); state.groupNote += "（今日小節題目不足，補 " + added.length + " 題前面已學概念）"; }
     }
   }
@@ -836,10 +849,11 @@ function startQuiz(scope, mode, customQuestions){
       return shuffled(QUESTIONS.filter(function(q){return q.s===s;})).slice(0, Math.floor((scope.draw||30)/scope.secs.length) + (scope.secs.indexOf(s) < ((scope.draw||30)%scope.secs.length) ? 1 : 0));
     })));
   } else {
-    state.questions = shuffled(QUESTIONS.filter(function(q){
+    state.questions = drawPool(QUESTIONS.filter(function(q){
       return scope.secs.indexOf(q.s) !== -1;
-    })).slice(0, scope.draw || 25);
+    }), scope.draw || 25);
   }
+  state.questions = state.questions.map(withShuffledOptions);
   state.idx = 0;
   state.answers = state.questions.map(function(){ return null; });
   state.timeLeft = state.questions.length * SEC_PER_Q;
@@ -1372,8 +1386,10 @@ function startFromDeepLink(){
 }
 
 renderHome();
-pullScores();
-startFromDeepLink();
+var deepLinkStarted = false;
+function goDeepLink(){ if(deepLinkStarted) return; deepLinkStarted = true; startFromDeepLink(); }
+try{ pullScoresCloud().then(function(f){ var merged = mergeScores(loadScores(), f.cloud || []); saveScores(merged); renderScores(); goDeepLink(); }, goDeepLink); }catch(e){ goDeepLink(); }
+setTimeout(goDeepLink, 2500);
 setInterval(pullScores, 5000);
 </script>
 </body>

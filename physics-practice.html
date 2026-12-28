@@ -323,7 +323,7 @@
   <section id="view-home">
     
     <h1>Jimmy 物理練習<br><span class="hl">都卜勒・能量・量子</span></h1>
-    <p class="sub">翰林版高一上・4-5 都卜勒效應／第 5 章能量／第 6 章量子現象。題庫共 331 題（都卜勒 19 題、能量 162 題、量子 150 題），以一般程度學校原卷為主，每題標明來源。</p>
+    <p class="sub">翰林版高一上・4-5 都卜勒效應／第 5 章能量／第 6 章量子現象。題庫共 346 題（都卜勒 19 題、能量 170 題、量子 157 題），以一般程度學校原卷為主、缺口以自編基礎題補，每題標明來源。</p>
     <div class="sample-note">題目拆自 12 份各校原卷（多選／填充改為四選一，保留原意），答案逐題核對；疑慮題已排除。每次隨機抽題，錯題加強從題庫挑同節相似題。</div>
 
     <h2>選範圍開始</h2>
@@ -494,8 +494,8 @@ var QUESTIONS = window.JIMMY_PHYSICS_QUESTIONS || [];
 var SCOPES = [
  {id:"all", tag:"全部範圍", name:"物理全範圍", desc:"隨機 30 題（每節 10 題）・36 分鐘", secs:["4-5","5","6"], draw:30},
  {id:"4-5", tag:"4-5", name:"都卜勒效應", desc:"題庫 19 題・隨機 19 題・23 分鐘", secs:["4-5"], draw:19},
- {id:"5", tag:"第5章", name:"能量", desc:"題庫 162 題・隨機 25 題・30 分鐘", secs:["5"], draw:25},
- {id:"6", tag:"第6章", name:"量子現象", desc:"題庫 150 題・隨機 25 題・30 分鐘", secs:["6"], draw:25}
+ {id:"5", tag:"第5章", name:"能量", desc:"題庫 170 題・隨機 25 題・30 分鐘", secs:["5"], draw:25},
+ {id:"6", tag:"第6章", name:"量子現象", desc:"題庫 157 題・隨機 25 題・30 分鐘", secs:["6"], draw:25}
 ];
 function shuffled(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
 var CONF_LABEL = {sure:"有把握", unsure:"不確定", guess:"用猜的"};
@@ -626,6 +626,21 @@ function seenQids(){
     (r.seenAll||[]).forEach(function(id){ seen[id]=true; });
   });
   return seen;
+}
+/* 新題優先：抽題先抽沒做過的，題庫抽完才重複；選項順序每次洗牌。 */
+function drawPool(pool, n){
+  var seen = seenQids();
+  var fresh = [], done = [];
+  pool.forEach(function(q){ (seen[qid(q)] ? done : fresh).push(q); });
+  return shuffled(fresh).concat(shuffled(done)).slice(0, n);
+}
+function withShuffledOptions(q){
+  var order = shuffled(q.o.map(function(_, i){ return i; }));
+  var copy = {};
+  for(var k in q) copy[k] = q[k];
+  copy.o = order.map(function(i){ return q.o[i]; });
+  copy.a = order.indexOf(q.a);
+  return copy;
 }
 function progressFor(secs, seen){
   var total = 0, done = 0;
@@ -820,14 +835,12 @@ function startQuiz(scope, mode, customQuestions){
   state.groupNote = "";
   if(customQuestions){ state.questions = customQuestions; }
   else if(scope.groups && scope.groups.length){
-    var todayPool = shuffled(QUESTIONS.filter(function(q){ return scope.groups.indexOf(q.g) !== -1; }));
     var need = scope.draw || 25;
-    state.questions = todayPool.slice(0, need);
+    state.questions = drawPool(QUESTIONS.filter(function(q){ return scope.groups.indexOf(q.g) !== -1; }), need);
     state.groupNote = "今日小節：" + scope.groups.join("、");
     if(state.questions.length < need){
       var learned = (scope.learned||[]).filter(function(g){ return scope.groups.indexOf(g)===-1; });
-      var fill = shuffled(QUESTIONS.filter(function(q){ return learned.indexOf(q.g) !== -1; }));
-      var added = fill.slice(0, need - state.questions.length);
+      var added = drawPool(QUESTIONS.filter(function(q){ return learned.indexOf(q.g) !== -1; }), need - state.questions.length);
       if(added.length){ state.questions = shuffled(state.questions.concat(added)); state.groupNote += "（今日小節題目不足，補 " + added.length + " 題前面已學概念）"; }
     }
   }
@@ -836,10 +849,11 @@ function startQuiz(scope, mode, customQuestions){
       return shuffled(QUESTIONS.filter(function(q){return q.s===s;})).slice(0, Math.floor((scope.draw||30)/scope.secs.length) + (scope.secs.indexOf(s) < ((scope.draw||30)%scope.secs.length) ? 1 : 0));
     })));
   } else {
-    state.questions = shuffled(QUESTIONS.filter(function(q){
+    state.questions = drawPool(QUESTIONS.filter(function(q){
       return scope.secs.indexOf(q.s) !== -1;
-    })).slice(0, scope.draw || 25);
+    }), scope.draw || 25);
   }
+  state.questions = state.questions.map(withShuffledOptions);
   state.idx = 0;
   state.answers = state.questions.map(function(){ return null; });
   state.timeLeft = state.questions.length * SEC_PER_Q;
@@ -1372,8 +1386,10 @@ function startFromDeepLink(){
 }
 
 renderHome();
-pullScores();
-startFromDeepLink();
+var deepLinkStarted = false;
+function goDeepLink(){ if(deepLinkStarted) return; deepLinkStarted = true; startFromDeepLink(); }
+try{ pullScoresCloud().then(function(f){ var merged = mergeScores(loadScores(), f.cloud || []); saveScores(merged); renderScores(); goDeepLink(); }, goDeepLink); }catch(e){ goDeepLink(); }
+setTimeout(goDeepLink, 2500);
 setInterval(pullScores, 5000);
 </script>
 </body>
