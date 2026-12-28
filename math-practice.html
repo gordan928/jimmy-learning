@@ -364,6 +364,7 @@
         <div class="timer" id="timer">30:00</div>
       </div>
       <div class="progress"><div id="progress-bar"></div></div>
+      <div id="group-note" class="hidden" style="font-size:13px;color:var(--muted);margin-top:6px"></div>
     </div>
 
     <div class="q-card">
@@ -816,7 +817,20 @@ function renderHome(){
 function startQuiz(scope, mode, customQuestions){
   state.mode = mode;
   state.scope = scope;
+  state.groupNote = "";
   if(customQuestions){ state.questions = customQuestions; }
+  else if(scope.groups && scope.groups.length){
+    var todayPool = shuffled(QUESTIONS.filter(function(q){ return scope.groups.indexOf(q.g) !== -1; }));
+    var need = scope.draw || 25;
+    state.questions = todayPool.slice(0, need);
+    state.groupNote = "今日小節：" + scope.groups.join("、");
+    if(state.questions.length < need){
+      var learned = (scope.learned||[]).filter(function(g){ return scope.groups.indexOf(g)===-1; });
+      var fill = shuffled(QUESTIONS.filter(function(q){ return learned.indexOf(q.g) !== -1; }));
+      var added = fill.slice(0, need - state.questions.length);
+      if(added.length){ state.questions = shuffled(state.questions.concat(added)); state.groupNote += "（今日小節題目不足，補 " + added.length + " 題前面已學概念）"; }
+    }
+  }
   else if(scope.id === "all"){
     state.questions = shuffled([].concat.apply([], scope.secs.map(function(s){
       return shuffled(QUESTIONS.filter(function(q){return q.s===s;})).slice(0, Math.floor((scope.draw||30)/scope.secs.length) + (scope.secs.indexOf(s) < ((scope.draw||30)%scope.secs.length) ? 1 : 0));
@@ -835,6 +849,7 @@ function startQuiz(scope, mode, customQuestions){
   state.finishReason = "";
   try{ history.pushState({quiz:true}, ""); }catch(e){}
   show("quiz");
+  var gn=$("group-note"); if(gn){ gn.textContent=state.groupNote||""; gn.classList.toggle("hidden", !state.groupNote); }
   renderQuestion();
   startTimer();
 }
@@ -1344,11 +1359,14 @@ function startFromDeepLink(){
     var sc = null;
     SCOPES.forEach(function(x){ if(x.id===id || x.tag===sec || x.name===sec) sc=x; });
     if(!sc) return;
-    var pool = QUESTIONS.filter(function(q){ return sc.secs.indexOf(q.s)!==-1; }).length;
+    var groups = (params.get("groups")||"").split(",").map(function(x){return x.trim();}).filter(Boolean);
+    var learned = (params.get("learned")||"").split(",").map(function(x){return x.trim();}).filter(Boolean);
+    var pool = groups.length ? QUESTIONS.filter(function(q){ return groups.concat(learned).indexOf(q.g)!==-1; }).length
+                             : QUESTIONS.filter(function(q){ return sc.secs.indexOf(q.s)!==-1; }).length;
     var count = parseInt(params.get("count"),10);
     if(!count || count<1) count = sc.draw || 25;
     count = Math.min(count, pool);
-    var scoped = {}; for(var k in sc) scoped[k]=sc[k]; scoped.draw=count;
+    var scoped = {}; for(var k in sc) scoped[k]=sc[k]; scoped.draw=count; if(groups.length){ scoped.groups=groups; scoped.learned=learned; }
     startQuiz(scoped, "main");
   }catch(e){}
 }
