@@ -222,6 +222,18 @@
   .board-actions{ padding:14px 18px; border-top:1.5px dashed rgba(169,194,236,.35); display:flex; flex-wrap:wrap; gap:10px; }
   #btn-next-q{ flex:1 1 220px; min-height:58px; font-size:20px; }
   #btn-next-q:focus-visible{ outline:3px solid #fff; outline-offset:2px; }
+  /* instant voice whiteboard */
+  .voice-bar{ padding:12px 18px; border-top:1.5px dashed rgba(169,194,236,.35);
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .btn-voice{ background:#ffd166; color:#3a2a00; }
+  .voice-bar select{ font:inherit; font-size:15px; min-height:46px; border-radius:10px;
+    border:1px solid var(--line); background:#081a42; color:#fff; padding:8px 10px; flex:1 1 220px; }
+  .voice-note{ flex:1 1 100%; font-size:13px; color:var(--muted); line-height:1.6; margin:0; }
+  .step.voice-now{ background:rgba(255,209,102,.14); box-shadow:inset 5px 0 0 #ffd166; }
+  .step.voice-now .step-t{ outline:2.5px solid #f43f5e; outline-offset:2px; }
+  .step .step-t{ cursor:pointer; }
+  .btn-voice-review{ margin-top:10px; }
+
 
   /* ---------- weakness analysis ---------- */
   .sec-stats{ display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 16px; }
@@ -310,10 +322,6 @@
   }
   .overlay-card h2{ margin:0 0 10px; font-size:25px; }
   .overlay-card p{ color:var(--muted); line-height:1.7; margin:0 0 18px; font-size:16px; }
-  .blur-count{
-    font-family:"JetBrains Mono",monospace; font-size:64px; font-weight:800; color:var(--orange);
-    line-height:1.1; margin:6px 0 14px;
-  }
   .overlay-card .btn{ width:100%; margin-top:8px; }
 .q-img{max-width:100%;max-height:420px;display:block;margin:10px auto;border-radius:10px;background:#fff}.review-img{max-width:100%;max-height:320px;display:block;margin:8px auto;border-radius:8px;background:#fff}
 </style>
@@ -340,15 +348,15 @@
     <div class="rules">
       <div class="rule">
         <div class="t"><span class="dot" style="background:var(--blue)"></span>逐題作答・即時解析</div>
-        <p>每題選答案＋標信心（有把握／不確定／用猜的，未標不能送出）。送出後白板逐步揭示：先想什麼 → 計算 → 其他選項錯在哪 → 記住一句話。卡住可按提示。</p>
+        <p>每題選答案＋標信心（有把握／不確定／用猜的，未標不能送出）。送出後白板逐步揭示：先想什麼 → 計算 → 其他選項錯在哪 → 記住一句話；點「聽講解」即時語音白板邊講邊揭示（台灣口音）。卡住可按提示。</p>
       </div>
       <div class="rule">
         <div class="t"><span class="dot" style="background:var(--green)"></span>限時每題 72 秒</div>
         <p>分節隨機 25 題共 30 分鐘，全範圍 30 題共 36 分鐘。看解析時計時暫停；時間到先跳警告，不強制交卷，可繼續作答，計時改顯示超時，寫完自己交卷。</p>
       </div>
       <div class="rule">
-        <div class="t"><span class="dot" style="background:var(--orange)"></span>不能切換・不能逃避</div>
-        <p>切換分頁會立即交卷；視窗失焦跳全螢幕 3 秒警告，點回來可取消。按上一頁會先警告，不會讓你重做一份新的。</p>
+        <div class="t"><span class="dot" style="background:var(--orange)"></span>可切換・可離開</div>
+        <p>切換分頁、視窗失焦、按上一頁或中途離開都不交卷、不跳警告；寫完自己交卷。</p>
       </div>
     </div>
 
@@ -400,6 +408,13 @@
       <div class="board hidden" id="board">
         <div class="board-head" id="board-head"></div>
         <div id="board-steps"></div>
+        <div class="voice-bar" id="voice-bar">
+          <button type="button" class="btn btn-voice" id="btn-voice-play">🔊 聽講解</button>
+          <button type="button" class="btn btn-ghost hidden" id="btn-voice-pause">暫停</button>
+          <button type="button" class="btn btn-ghost hidden" id="btn-voice-stop">停止</button>
+          <select id="voice-select" aria-label="選擇朗讀聲音"></select>
+          <p class="voice-note" id="voice-note">即時語音白板：點「聽講解」馬上講，解析一步一步跟著揭示。只用台灣口音。</p>
+        </div>
         <div class="board-actions">
           <button type="button" class="btn btn-ghost hidden" id="btn-toggle-explain">看解析</button>
           <button type="button" class="btn btn-ghost" id="btn-next-step">下一步解析</button>
@@ -458,32 +473,12 @@
   </section>
 </div>
 
-<!-- blur warning -->
-<div class="overlay hidden" id="blur-overlay" role="alertdialog" aria-label="切換警告">
-  <div class="overlay-card">
-    <h2>你切換出去了！</h2>
-    <div class="blur-count" id="blur-count">3</div>
-    <p>作答中不能切換視窗去查答案。<br>倒數結束會自動交卷，未答的題目算錯。</p>
-    <button type="button" class="btn btn-green" id="btn-blur-back">我回來了，繼續作答</button>
-  </div>
-</div>
-
 <!-- timeout warning -->
 <div class="overlay hidden" id="timeout-overlay" role="alertdialog" aria-label="時間到警告">
   <div class="overlay-card">
     <h2>時間到了！</h2>
     <p>先提醒你，不會強制交卷。<br>可以繼續作答，計時會改成超時顯示；寫完再自己交卷。</p>
     <button type="button" class="btn btn-green" id="btn-timeout-continue">知道了，繼續作答</button>
-  </div>
-</div>
-
-<!-- leave / back warning -->
-<div class="overlay hidden" id="leave-overlay" role="alertdialog" aria-label="離開警告">
-  <div class="overlay-card">
-    <h2>還沒寫完，先別走</h2>
-    <p id="leave-text">按上一頁或離開不會換一份新題目。<br>現在離開會直接交卷，未答的題目算錯，成績照樣記錄。</p>
-    <button type="button" class="btn btn-green" id="btn-leave-stay">繼續作答</button>
-    <button type="button" class="btn btn-ghost" id="btn-leave-go">確定交卷離開</button>
   </div>
 </div>
 
@@ -568,7 +563,7 @@ function saveDone(scopeId, score){
 var SCORES_API = "https://jimmy-plan-state-api.gordan928.workers.dev";
 /* 成績清除標記：此時間（含）以前的成績一律丟棄，舊裝置本機舊記錄不會再推回雲端。
    雲端 plan 亦帶 clearedAt，兩邊取較大者；進度長條 seenAll 由成績推導，隨之歸零。 */
-var SCORES_CLEARED_AT = 1798424078427;
+var SCORES_CLEARED_AT = 1798434732192;
 var SCORES_EPOCH_KEY = "jimmy_physics_scores_epoch_v1";
 function scoresEpoch(){
   var e = SCORES_CLEARED_AT;
@@ -682,7 +677,7 @@ function renderScores(){
       '<span>'+esc(r.scopeName||r.scopeId||"")+'</span>' +
       '<span class="meta">答對 '+esc(r.right)+'/'+esc(r.total)+' 題・正確率 '+esc(r.accuracy)+'%・用時 '+fmtUsed(r.usedSec)+'</span>' +
       '<span class="meta">'+esc(r.date||"")+'</span>' +
-      (r.switched ? '<span class="sw">因切換自動交卷</span>' : (r.reason ? '<span class="sw">'+esc(r.reason)+'</span>' : '')) +
+      (r.reason ? '<span class="sw">'+esc(r.reason)+'</span>' : '') +
       (r.weak && r.weak.weakConcepts && r.weak.weakConcepts.length
         ? '<span class="meta">最弱：'+esc(r.weak.weakConcepts[0].s)+' '+esc(r.weak.weakConcepts[0].g)+'</span>' : '') +
       '</div>';
@@ -705,7 +700,7 @@ function recordScore(scope, right, total, score, usedSec, reason, weak){
     total: total, right: right, score: score,
     accuracy: total ? Math.round(right/total*100) : 0,
     usedSec: usedSec, reason: reason || "",
-    switched: /切換/.test(reason||""),
+    switched: false,
     weak: weak || null,
     qids: state.questions.map(qid),
     seenAll: Object.keys((function(){ var s = seenQids(); state.questions.forEach(function(q){ s[qid(q)] = true; }); return s; })())
@@ -789,7 +784,7 @@ var state = {
   phase:"answering", /* answering | explaining */
   timeLeft:0, timerId:null, active:false, timeWarned:false,
   stepsShown:0, finishReason:"",
-  mainResult:null, blurTimerId:null, blurLeft:0
+  mainResult:null
 };
 
 function show(view){
@@ -864,7 +859,6 @@ function startQuiz(scope, mode, customQuestions){
   $("timeout-overlay").classList.add("hidden");
   state.active = true;
   state.finishReason = "";
-  try{ history.pushState({quiz:true}, ""); }catch(e){}
   show("quiz");
   var gn=$("group-note"); if(gn){ gn.textContent=state.groupNote||""; gn.classList.toggle("hidden", !state.groupNote); }
   renderQuestion();
@@ -877,7 +871,6 @@ function startTimer(){
   state.timerId = setInterval(function(){
     if(!state.active) return;
     if(state.phase !== "answering") return;      /* 看解析暫停 */
-    if(!$("blur-overlay").classList.contains("hidden")) return; /* 切換警告中暫停 */
     if(!$("timeout-overlay").classList.contains("hidden")) return; /* 時間到警告中暫停，確認後才開始超時 */
     state.timeLeft--;
     updateTimer();
@@ -1042,6 +1035,7 @@ $("btn-submit").addEventListener("click", function(){
   $("btn-next-q").textContent = (isLast
     ? (state.mode==="reinforce" ? "看加強結果" : "看結果與檢討")
     : "下一題") + "（Enter）";
+  stopVoice(); voiceQ=q;
   board.scrollIntoView({behavior:"smooth", block:"nearest"});
   setTimeout(function(){ $("btn-next-q").focus({preventScroll:true}); }, 60);
 });
@@ -1069,6 +1063,155 @@ $("btn-toggle-explain").addEventListener("click", function(){
   if(!show) $("btn-next-q").focus({preventScroll:true});
 });
 
+
+/* ================= 即時語音白板 =================
+   解析四步當講稿，speechSynthesis 即時朗讀＋逐步高亮揭示（圈步標/箭頭跟讀）。
+   只用台灣口音（zh-TW，去重）；裝置沒有台灣聲音時不朗讀、改計時揭示並提示下載。 */
+var voiceSynth = ("speechSynthesis" in window) ? window.speechSynthesis : null;
+var voiceList = [], voiceState = "idle", voiceStep = -1, voiceRun = 0, voiceTimer = null;
+var voiceQ = null, voiceStepEls = [], voiceReviewMap = {}, voiceReviewSeq = 0;
+function voiceSteps(q){
+  return [
+    {t:"先想什麼", x:q.think}, {t:"計算推導", x:q.calc},
+    {t:"其他選項錯在哪", x:q.why}, {t:"記住一句話", x:q.memo}
+  ];
+}
+function speakText(s){
+  return String(s||"")
+    .replace(/→/g,"，接著").replace(/⇒/g,"，所以").replace(/×/g,"乘以").replace(/÷/g,"除以")
+    .replace(/√/g,"根號").replace(/π/g,"派").replace(/²/g,"平方").replace(/³/g,"立方")
+    .replace(/≤/g,"小於等於").replace(/≥/g,"大於等於").replace(/≠/g,"不等於")
+    .replace(/°/g,"度").replace(/[()（）]/g,"，").replace(/\s+/g," ");
+}
+function populateVoices(){
+  var sel = $("voice-select"); if(!sel) return;
+  if(!voiceSynth){ sel.innerHTML='<option value="">此瀏覽器不支援語音朗讀</option>'; sel.disabled=true; return; }
+  var seen={}, zh=(voiceSynth.getVoices()||[]).filter(function(v){
+    return (v.lang||"").toLowerCase().replace("_","-")==="zh-tw";
+  }).filter(function(v){
+    var k=(v.name||"")+"|"+(v.lang||"").toLowerCase();
+    if(seen[k]) return false; seen[k]=true; return true;
+  });
+  voiceList = zh;
+  var prev = sel.value;
+  sel.innerHTML = "";
+  if(!zh.length){
+    sel.innerHTML='<option value="">此裝置沒有台灣口音聲音</option>';
+    $("voice-note").textContent="此裝置沒有台灣口音聲音，點「聽講解」會一步一步揭示但不朗讀。下載台灣聲音（iPhone：設定→輔助使用→朗讀內容→聲音→中文（台灣）；Windows：語音設定新增台灣中文）後重新整理即可聽。";
+    return;
+  }
+  zh.forEach(function(v,i){
+    var o=document.createElement("option"); o.value=String(i);
+    o.textContent="【台灣口音】"+v.name+"（"+v.lang+"）"; sel.appendChild(o);
+  });
+  if(prev!=="" && zh[Number(prev)]) sel.value=prev;
+  $("voice-note").textContent="即時語音白板：點「聽講解」馬上講，解析一步一步跟著揭示。只用台灣口音，換聲音從下一步生效。";
+}
+function selectedVoice(){
+  var sel=$("voice-select");
+  return (sel && sel.value!=="" && voiceList[Number(sel.value)]) ? voiceList[Number(sel.value)] : null;
+}
+function voiceUI(){
+  var play=$("btn-voice-play"), pause=$("btn-voice-pause"), stop=$("btn-voice-stop");
+  if(!play) return;
+  play.textContent = voiceState==="finished" ? "🔊 重播講解" : "🔊 聽講解";
+  play.disabled = (voiceState==="playing"||voiceState==="paused");
+  pause.classList.toggle("hidden", !(voiceState==="playing"||voiceState==="paused"));
+  pause.textContent = voiceState==="paused" ? "繼續" : "暫停";
+  stop.classList.toggle("hidden", voiceState==="idle");
+  voiceStepEls.forEach(function(el,i){ el.classList.toggle("voice-now", i===voiceStep && voiceState!=="idle"); });
+}
+function stopVoice(){
+  voiceRun++; voiceState="idle"; voiceStep=-1;
+  if(voiceTimer){ clearTimeout(voiceTimer); voiceTimer=null; }
+  if(voiceSynth) voiceSynth.cancel();
+  voiceUI();
+}
+function speakVoiceStep(q, els, i, run){
+  var steps=voiceSteps(q);
+  voiceStep=i; voiceState="playing"; voiceStepEls=els;
+  els.forEach(function(el,j){ el.classList.toggle("hidden", j>i && el.parentNode && el.parentNode.id==="board-steps" ? false : el.classList.contains("hidden") && j>i); });
+  if(els[i]) els[i].scrollIntoView({behavior:"smooth", block:"nearest"});
+  voiceUI();
+  function advance(){
+    if(run!==voiceRun || voiceState!=="playing") return;
+    if(i+1<steps.length) speakVoiceStep(q, els, i+1, run);
+    else { voiceState="finished"; voiceUI(); }
+  }
+  var v=selectedVoice();
+  if(!voiceSynth || !v){
+    if(voiceTimer) clearTimeout(voiceTimer);
+    voiceTimer=setTimeout(advance, 4500);
+    return;
+  }
+  var u=new SpeechSynthesisUtterance(steps[i].t+"。"+speakText(steps[i].x));
+  u.voice=v; u.lang=v.lang; u.rate=0.95; u.pitch=1;
+  u.onend=advance;
+  u.onerror=function(e){ if(e&&(e.error==="interrupted"||e.error==="canceled")) return; advance(); };
+  voiceSynth.speak(u);
+}
+function startVoice(q, els, from){
+  stopVoice();
+  var run=++voiceRun;
+  voiceQ=q;
+  setTimeout(function(){ if(run===voiceRun) speakVoiceStep(q, els, from||0, run); }, 70);
+}
+$("btn-voice-play").addEventListener("click", function(){
+  var q=state.questions[state.idx]; if(!q) return;
+  $("board-steps").classList.remove("hidden");
+  var t=$("btn-toggle-explain"); if(!t.classList.contains("hidden")) t.textContent="收合解析";
+  startVoice(q, Array.prototype.slice.call($("board-steps").children), 0);
+});
+$("btn-voice-pause").addEventListener("click", function(){
+  if(voiceState==="playing"){
+    voiceState="paused";
+    if(voiceSynth) voiceSynth.pause();
+    if(voiceTimer){ clearTimeout(voiceTimer); voiceTimer=null; }
+    voiceUI();
+  }else if(voiceState==="paused"){
+    voiceState="playing"; voiceUI();
+    if(voiceSynth && selectedVoice()) voiceSynth.resume();
+    else if(voiceQ){
+      var run=voiceRun, q=voiceQ, els=voiceStepEls, i=voiceStep;
+      voiceTimer=setTimeout(function(){
+        if(run!==voiceRun||voiceState!=="playing") return;
+        if(i+1<4) speakVoiceStep(q,els,i+1,run); else { voiceState="finished"; voiceUI(); }
+      },3000);
+    }
+  }
+});
+$("btn-voice-stop").addEventListener("click", stopVoice);
+/* 點步標跳到那一步聽（檢討區與作答區共用，事件委派） */
+document.addEventListener("click", function(e){
+  var t=e.target.closest ? e.target.closest(".step-t") : null;
+  if(t){
+    var stepEl=t.parentNode, wrap=stepEl.parentNode;
+    var els=Array.prototype.slice.call(wrap.querySelectorAll(".step"));
+    var idx=els.indexOf(stepEl);
+    if(idx<0) return;
+    var q=null;
+    if(wrap.id==="board-steps") q=state.questions[state.idx];
+    else { var btn=wrap.parentNode.querySelector(".btn-voice-review");
+           if(btn) q=voiceReviewMap[btn.getAttribute("data-vid")]; }
+    if(q) startVoice(q, els, idx);
+    return;
+  }
+  var b=e.target.closest ? e.target.closest(".btn-voice-review") : null;
+  if(b){
+    var q2=voiceReviewMap[b.getAttribute("data-vid")]; if(!q2) return;
+    var det=b.parentNode.querySelector("details.explain");
+    if(det) det.open=true;
+    var els2=Array.prototype.slice.call(b.parentNode.querySelectorAll("details.explain .step"));
+    startVoice(q2, els2, 0);
+  }
+});
+if(voiceSynth){
+  populateVoices();
+  if(voiceSynth.addEventListener) voiceSynth.addEventListener("voiceschanged", populateVoices);
+  else voiceSynth.onvoiceschanged=populateVoices;
+  setTimeout(populateVoices, 600);
+}else populateVoices();
+
 document.addEventListener("keydown", function(e){
   if(e.key !== "Enter" || state.phase !== "explaining") return;
   if($("btn-next-q").classList.contains("hidden")) return;
@@ -1078,6 +1221,7 @@ document.addEventListener("keydown", function(e){
 });
 
 $("btn-next-q").addEventListener("click", function(){
+  stopVoice();
   if(state.idx < state.questions.length - 1){
     state.idx++;
     renderQuestion();
@@ -1089,13 +1233,12 @@ $("btn-next-q").addEventListener("click", function(){
 
 /* ================= 交卷與結果 ================= */
 function finish(reason){
+  stopVoice();
   if(!state.active) return;
   state.active = false;
   state.finishReason = reason || (state.timeLeft < 0 ? "超時完成" : "");
   stopTimer();
-  cancelBlurWarning();
   $("timeout-overlay").classList.add("hidden");
-  $("leave-overlay").classList.add("hidden");
 
   var total = state.questions.length;
   var right = state.answers.filter(function(a){ return a && a.correct; }).length;
@@ -1234,6 +1377,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".filter-btn"), function(
 });
 
 function reviewItemHtml(q, a, i){
+  var vid="v"+(++voiceReviewSeq); voiceReviewMap[vid]=q;
   var right = !!(a && a.correct);
   var mine = a ? ("ABCD"[a.choice] + "：" + q.o[a.choice]) : "未作答";
   var conf = a ? "・信心：" + CONF_LABEL[a.conf] + (a.hintUsed ? "・用過提示" : "") : "";
@@ -1247,6 +1391,7 @@ function reviewItemHtml(q, a, i){
     '<p class="review-q">' + (i+1) + ". " + esc(q.q) + "</p>" + (q.img ? '<img class="review-img" src="' + q.img + '" alt="原卷圖形">' : "") +
     '<p class="review-ans">你的答案：<span class="' + (right ? "" : "mine-bad") + '">' + esc(mine) + "</span>" +
     '　正確答案：<span class="right-ans">' + "ABCD"[q.a] + "：" + esc(q.o[q.a]) + "</span>" + esc(conf) + "</p>" +
+    '<button type="button" class="btn btn-voice btn-voice-review" data-vid="' + vid + '">🔊 聽講解</button>' +
     '<details class="explain"><summary>看解析</summary>' +
       '<div class="step s1"><span class="step-t">① 先想什麼</span><p>' + esc(q.think) + "</p></div>" +
       '<div class="step s2"><span class="step-t">② 計算</span><p>' + esc(q.calc) + "</p></div>" +
@@ -1327,63 +1472,14 @@ $("btn-home").addEventListener("click", renderHome);
 document.querySelectorAll("[data-go-home]").forEach(function(b){b.addEventListener("click", renderHome);});
 $("btn-r-home").addEventListener("click", renderHome);
 
-/* ================= 防切換 ================= */
-document.addEventListener("visibilitychange", function(){
-  if(document.hidden && state.active){
-    finish("因切換分頁自動交卷");
-  }
-});
-
-function cancelBlurWarning(){
-  if(state.blurTimerId){ clearInterval(state.blurTimerId); state.blurTimerId = null; }
-  $("blur-overlay").classList.add("hidden");
-}
-window.addEventListener("blur", function(){
-  if(!state.active) return;
-  if(!$("blur-overlay").classList.contains("hidden")) return;
-  if(!$("leave-overlay").classList.contains("hidden")) return;
-  state.blurLeft = 30; /* 3.0 秒，以 0.1 秒計 */
-  $("blur-count").textContent = "3";
-  $("blur-overlay").classList.remove("hidden");
-  state.blurTimerId = setInterval(function(){
-    state.blurLeft--;
-    $("blur-count").textContent = String(Math.max(0, Math.ceil(state.blurLeft/10)));
-    if(state.blurLeft <= 0){
-      cancelBlurWarning();
-      finish("因切換視窗自動交卷");
-    }
-  }, 100);
-});
-window.addEventListener("focus", function(){
-  if(state.active) cancelBlurWarning();
-});
-$("btn-blur-back").addEventListener("click", function(){
-  cancelBlurWarning();
-  window.focus();
-});
-
-/* ================= 防上一頁逃避 ================= */
-window.addEventListener("popstate", function(){
-  if(state.active){
-    try{ history.pushState({quiz:true}, ""); }catch(e){}
-    $("leave-overlay").classList.remove("hidden");
-  }
-});
-window.addEventListener("beforeunload", function(e){
-  if(state.active){
-    e.preventDefault();
-    e.returnValue = "";
-  }
-});
+/* 切換分頁／失焦／上一頁／離開都不交卷、不跳警告。
+   中途離開只是放棄這一組回練習頁，不記錄成績。 */
 $("btn-leave").addEventListener("click", function(){
-  $("leave-overlay").classList.remove("hidden");
-});
-$("btn-leave-stay").addEventListener("click", function(){
-  $("leave-overlay").classList.add("hidden");
-});
-$("btn-leave-go").addEventListener("click", function(){
-  $("leave-overlay").classList.add("hidden");
-  finish("中途離開，自動交卷");
+  stopVoice();
+  state.active = false;
+  stopTimer();
+  $("timeout-overlay").classList.add("hidden");
+  renderHome();
 });
 
 $("btn-scores-toggle").addEventListener("click", function(){
