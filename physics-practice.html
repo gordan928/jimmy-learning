@@ -411,6 +411,7 @@
       <div class="big"><span id="score-num">0</span><small> 分</small></div>
       <div class="line" id="score-line"></div>
     </div>
+    <div class="foot-actions" style="margin:14px 0"><button type="button" class="btn btn-primary" data-go-home>回練習頁</button><a class="btn btn-ghost" href="practice.html" style="text-decoration:none;display:inline-flex;align-items:center">回整理頁</a></div>
 
     <div class="weak-box">
       <h3>錯題分析</h3>
@@ -432,7 +433,8 @@
       <p>題庫 174 題拆自：113北一女中、113新竹高中、113中山女高、113武陵高中、113彰化女中、113竹科實中、112新竹高中、112中山女高、113師大附中、114高雄女中第三次段考、115北一女中第二次段考。每題右上角標來源學校與學年；圖形題使用原卷裁圖。</p>
     </div><div class="foot-actions">
       <button type="button" class="btn btn-primary" id="btn-again">再練一次同範圍</button>
-      <button type="button" class="btn btn-ghost" id="btn-home">回範圍選擇</button>
+      <button type="button" class="btn btn-ghost" id="btn-home">回練習頁</button>
+      <a class="btn btn-ghost" href="practice.html" style="text-decoration:none;display:inline-flex;align-items:center">回整理頁</a>
     </div>
   </section>
 
@@ -442,10 +444,12 @@
       <div class="big"><span id="r-score-num">0</span><small> / 3</small></div>
       <div class="line" id="r-score-line"></div>
     </div>
+    <div class="foot-actions" style="margin:14px 0"><button type="button" class="btn btn-primary" data-go-home>回練習頁</button><a class="btn btn-ghost" href="practice.html" style="text-decoration:none;display:inline-flex;align-items:center">回整理頁</a></div>
     <div id="r-review-list" style="margin-top:20px"></div>
     <div class="foot-actions">
       <button type="button" class="btn btn-primary" id="btn-back-review">回檢討</button>
-      <button type="button" class="btn btn-ghost" id="btn-r-home">回範圍選擇</button>
+      <button type="button" class="btn btn-ghost" id="btn-r-home">回練習頁</button>
+      <a class="btn btn-ghost" href="practice.html" style="text-decoration:none;display:inline-flex;align-items:center">回整理頁</a>
     </div>
   </section>
 </div>
@@ -1263,6 +1267,7 @@ $("btn-again").addEventListener("click", function(){
   startQuiz(state.mainResult.scope, "main");
 });
 $("btn-home").addEventListener("click", renderHome);
+document.querySelectorAll("[data-go-home]").forEach(function(b){b.addEventListener("click", renderHome);});
 $("btn-r-home").addEventListener("click", renderHome);
 
 /* ================= 防切換 ================= */
