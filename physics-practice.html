@@ -69,6 +69,12 @@
   }
   .scope-card .go{ float:right; font-size:22px; color:var(--sky); font-weight:900; }
 
+  .bank-progress{ margin-top:12px; }
+  .bank-progress .bp-label{ display:flex; justify-content:space-between; gap:8px; font-size:13.5px; font-weight:700; color:var(--muted); margin-bottom:5px; }
+  .bank-progress .bp-label b{ color:#86efac; }
+  .bank-progress .bp-bar{ height:12px; background:#0a1f4d; border:1.5px solid var(--line); border-radius:999px; overflow:hidden; }
+  .bank-progress .bp-fill{ height:100%; width:0; background:linear-gradient(90deg, var(--blue), var(--green)); border-radius:999px; transition:width .4s; }
+
   .rules{
     margin-top:22px; display:grid; grid-template-columns:1fr; gap:10px;
   }
@@ -336,7 +342,7 @@
       </div>
       <div class="rule">
         <div class="t"><span class="dot" style="background:var(--green)"></span>限時每題 72 秒</div>
-        <p>分節隨機 25 題共 30 分鐘，全範圍 30 題共 36 分鐘。看解析時計時暫停；時間到自動交卷，未答算錯。</p>
+        <p>分節隨機 25 題共 30 分鐘，全範圍 30 題共 36 分鐘。看解析時計時暫停；時間到先跳警告，不強制交卷，可繼續作答，計時改顯示超時，寫完自己交卷。</p>
       </div>
       <div class="rule">
         <div class="t"><span class="dot" style="background:var(--orange)"></span>不能切換・不能逃避</div>
@@ -454,6 +460,15 @@
   </div>
 </div>
 
+<!-- timeout warning -->
+<div class="overlay hidden" id="timeout-overlay" role="alertdialog" aria-label="時間到警告">
+  <div class="overlay-card">
+    <h2>時間到了！</h2>
+    <p>先提醒你，不會強制交卷。<br>可以繼續作答，計時會改成超時顯示；寫完再自己交卷。</p>
+    <button type="button" class="btn btn-green" id="btn-timeout-continue">知道了，繼續作答</button>
+  </div>
+</div>
+
 <!-- leave / back warning -->
 <div class="overlay hidden" id="leave-overlay" role="alertdialog" aria-label="離開警告">
   <div class="overlay-card">
@@ -542,7 +557,44 @@ function fmtUsed(sec){
   sec=Math.max(0,Math.round(sec||0));
   return Math.floor(sec/60)+" 分 "+(sec%60)+" 秒";
 }
+
+/* 做過題目記錄（與新題優先版相同格式）：qid 為節別+題幹雜湊，
+   存在成績記錄 qids（本組）與 seenAll（累計，防成績保留50筆後遺失），隨雲端同步。 */
+function qid(q){
+  var s = q.s + "|" + q.q, h = 5381;
+  for(var i=0;i<s.length;i++){ h = ((h<<5)+h+s.charCodeAt(i)) >>> 0; }
+  return h.toString(36);
+}
+function seenQids(){
+  var seen = {};
+  loadScores().forEach(function(r){
+    (r.qids||[]).forEach(function(id){ seen[id]=true; });
+    (r.seenAll||[]).forEach(function(id){ seen[id]=true; });
+  });
+  return seen;
+}
+function progressFor(secs, seen){
+  var total = 0, done = 0;
+  QUESTIONS.forEach(function(q){
+    if(secs.indexOf(q.s) === -1) return;
+    total++;
+    if(seen[qid(q)]) done++;
+  });
+  return {done:done, total:total, pct: total ? Math.round(done/total*100) : 0};
+}
+function updateProgress(){
+  var seen = seenQids();
+  document.querySelectorAll(".bank-progress").forEach(function(el){
+    var p = progressFor(el.getAttribute("data-secs").split(","), seen);
+    var fill = el.querySelector(".bp-fill"), txt = el.querySelector(".bp-text");
+    if(fill) fill.style.width = p.pct + "%";
+    if(txt) txt.textContent = "已做 " + p.done + " / " + p.total + " 題";
+    var pct = el.querySelector(".bp-pct");
+    if(pct) pct.textContent = p.pct + "%";
+  });
+}
 function renderScores(){
+  updateProgress();
   var list = $("scores-list"); if(!list) return;
   var scores = loadScores();
   var btn = $("btn-scores-toggle");
@@ -581,7 +633,9 @@ function recordScore(scope, right, total, score, usedSec, reason, weak){
     accuracy: total ? Math.round(right/total*100) : 0,
     usedSec: usedSec, reason: reason || "",
     switched: /切換/.test(reason||""),
-    weak: weak || null
+    weak: weak || null,
+    qids: state.questions.map(qid),
+    seenAll: Object.keys((function(){ var s = seenQids(); state.questions.forEach(function(q){ s[qid(q)] = true; }); return s; })())
   };
   saveScores(mergeScores([rec], loadScores()));
   renderScores();
@@ -659,7 +713,7 @@ var state = {
   questions:[], idx:0, answers:[], /* {choice, conf, correct, hintUsed} 或 null */
   choice:null, conf:null, hintUsed:false,
   phase:"answering", /* answering | explaining */
-  timeLeft:0, timerId:null, active:false,
+  timeLeft:0, timerId:null, active:false, timeWarned:false,
   stepsShown:0, finishReason:"",
   mainResult:null, blurTimerId:null, blurLeft:0
 };
@@ -685,11 +739,16 @@ function renderHome(){
     if(done[sc.id]){
       doneHtml = '<span class="done">✓ 已完成・' + done[sc.id].score + ' 分・' + esc(done[sc.id].date) + '</span>';
     }
+    var prog = progressFor(sc.secs, seenQids());
     btn.innerHTML =
       '<span class="go">→</span>' +
       '<div class="tag">' + esc(sc.tag) + '</div>' +
       '<div class="name">' + esc(sc.name) + '</div>' +
-      '<div class="meta">' + esc(sc.desc) + '（每題 72 秒）</div>' + doneHtml;
+      '<div class="meta">' + esc(sc.desc) + '（每題 72 秒）</div>' +
+      '<div class="bank-progress" data-secs="' + esc(sc.secs.join(",")) + '">' +
+        '<div class="bp-label"><span class="bp-text">已做 ' + prog.done + ' / ' + prog.total + ' 題</span><b class="bp-pct">' + prog.pct + '%</b></div>' +
+        '<div class="bp-bar"><div class="bp-fill" style="width:' + prog.pct + '%"></div></div>' +
+      '</div>' + doneHtml;
     btn.addEventListener("click", function(){ startQuiz(sc, "main"); });
     grid.appendChild(btn);
   });
@@ -714,6 +773,8 @@ function startQuiz(scope, mode, customQuestions){
   state.idx = 0;
   state.answers = state.questions.map(function(){ return null; });
   state.timeLeft = state.questions.length * SEC_PER_Q;
+  state.timeWarned = false;
+  $("timeout-overlay").classList.add("hidden");
   state.active = true;
   state.finishReason = "";
   try{ history.pushState({quiz:true}, ""); }catch(e){}
@@ -728,11 +789,13 @@ function startTimer(){
   state.timerId = setInterval(function(){
     if(!state.active) return;
     if(state.phase !== "answering") return;      /* 看解析暫停 */
-    if(!$("blur-overlay").classList.contains("hidden")) return; /* 警告中暫停 */
+    if(!$("blur-overlay").classList.contains("hidden")) return; /* 切換警告中暫停 */
+    if(!$("timeout-overlay").classList.contains("hidden")) return; /* 時間到警告中暫停，確認後才開始超時 */
     state.timeLeft--;
     updateTimer();
-    if(state.timeLeft <= 0){
-      finish("時間到，自動交卷");
+    if(state.timeLeft <= 0 && !state.timeWarned){
+      state.timeWarned = true;
+      $("timeout-overlay").classList.remove("hidden");
     }
   }, 1000);
 }
@@ -741,10 +804,17 @@ function stopTimer(){
 }
 function updateTimer(){
   var t = $("timer");
-  t.textContent = fmtTime(state.timeLeft);
+  var overtime = state.timeLeft < 0;
+  t.textContent = overtime ? "+" + fmtTime(-state.timeLeft) : fmtTime(state.timeLeft);
   t.classList.toggle("low", state.timeLeft <= 60 && state.phase==="answering");
-  $("timer-label").textContent = state.phase==="explaining" ? "看解析中・計時暫停" : "剩餘時間";
+  $("timer-label").textContent = state.phase==="explaining"
+    ? (overtime ? "看解析中・計時暫停（已超時）" : "看解析中・計時暫停")
+    : (overtime ? "已超時・繼續作答" : "剩餘時間");
 }
+$("btn-timeout-continue").addEventListener("click", function(){
+  $("timeout-overlay").classList.add("hidden");
+  updateTimer();
+});
 
 function renderQuestion(){
   var q = state.questions[state.idx];
@@ -908,9 +978,10 @@ $("btn-next-q").addEventListener("click", function(){
 function finish(reason){
   if(!state.active) return;
   state.active = false;
-  state.finishReason = reason || "";
+  state.finishReason = reason || (state.timeLeft < 0 ? "超時完成" : "");
   stopTimer();
   cancelBlurWarning();
+  $("timeout-overlay").classList.add("hidden");
   $("leave-overlay").classList.add("hidden");
 
   var total = state.questions.length;
@@ -924,7 +995,7 @@ function finish(reason){
   saveDone(state.scope.id, score);
   var analysis = analyzeWeak(state.questions, state.answers);
   recordScore(state.scope, right, total, score,
-    total * SEC_PER_Q - Math.max(0, state.timeLeft), state.finishReason,
+    total * SEC_PER_Q - state.timeLeft, state.finishReason,
     weakSummary(analysis));
   state.mainResult = {
     scope: state.scope, questions: state.questions, answers: state.answers,
