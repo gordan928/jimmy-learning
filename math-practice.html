@@ -220,6 +220,8 @@
   .step p{ margin:0; font-size:16.5px; line-height:1.75; overflow-wrap:anywhere; }
   .step.s4 p{ font-weight:900; font-size:17.5px; color:#fed7aa; }
   .board-actions{ padding:14px 18px; border-top:1.5px dashed rgba(169,194,236,.35); display:flex; flex-wrap:wrap; gap:10px; }
+  #btn-next-q{ flex:1 1 220px; min-height:58px; font-size:20px; }
+  #btn-next-q:focus-visible{ outline:3px solid #fff; outline-offset:2px; }
 
   /* ---------- weakness analysis ---------- */
   .sec-stats{ display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 16px; }
@@ -399,6 +401,7 @@
         <div class="board-head" id="board-head"></div>
         <div id="board-steps"></div>
         <div class="board-actions">
+          <button type="button" class="btn btn-ghost hidden" id="btn-toggle-explain">看解析</button>
           <button type="button" class="btn btn-ghost" id="btn-next-step">下一步解析</button>
           <button type="button" class="btn btn-green hidden" id="btn-next-q">下一題</button>
         </div>
@@ -565,7 +568,7 @@ function saveDone(scopeId, score){
 var SCORES_API = "https://jimmy-plan-state-api.gordan928.workers.dev";
 /* 成績清除標記：此時間（含）以前的成績一律丟棄，舊裝置本機舊記錄不會再推回雲端。
    雲端 plan 亦帶 clearedAt，兩邊取較大者；進度長條 seenAll 由成績推導，隨之歸零。 */
-var SCORES_CLEARED_AT = 1798422527807;
+var SCORES_CLEARED_AT = 1798424078427;
 var SCORES_EPOCH_KEY = "jimmy_math_scores_epoch_v1";
 function scoresEpoch(){
   var e = SCORES_CLEARED_AT;
@@ -1025,13 +1028,22 @@ $("btn-submit").addEventListener("click", function(){
     d.innerHTML = '<span class="step-t">' + st[1] + '</span><p>' + esc(st[2]) + '</p>';
     wrap.appendChild(d);
   });
-  state.stepsShown = 0;
-  revealStep(); /* 先揭示第一步 */
+  /* 答對且有把握：解析收合，直接下一題；答錯/猜/不確定：解析全展開 */
+  var collapsed = correct && state.conf === "sure";
+  Array.prototype.forEach.call(wrap.children, function(el){ el.classList.remove("hidden"); });
+  state.stepsShown = wrap.children.length;
+  wrap.classList.toggle("hidden", collapsed);
+  var toggleBtn = $("btn-toggle-explain");
+  toggleBtn.classList.toggle("hidden", !collapsed);
+  toggleBtn.textContent = "看解析";
+  $("btn-next-step").classList.add("hidden");
+  $("btn-next-q").classList.remove("hidden");
   var isLast = state.idx === state.questions.length - 1;
-  $("btn-next-q").textContent = isLast
+  $("btn-next-q").textContent = (isLast
     ? (state.mode==="reinforce" ? "看加強結果" : "看結果與檢討")
-    : "下一題";
+    : "下一題") + "（Enter）";
   board.scrollIntoView({behavior:"smooth", block:"nearest"});
+  setTimeout(function(){ $("btn-next-q").focus({preventScroll:true}); }, 60);
 });
 
 function revealStep(){
@@ -1048,6 +1060,22 @@ function revealStep(){
   }
 }
 $("btn-next-step").addEventListener("click", revealStep);
+
+$("btn-toggle-explain").addEventListener("click", function(){
+  var wrap = $("board-steps");
+  var show = wrap.classList.contains("hidden");
+  wrap.classList.toggle("hidden", !show);
+  this.textContent = show ? "收合解析" : "看解析";
+  if(!show) $("btn-next-q").focus({preventScroll:true});
+});
+
+document.addEventListener("keydown", function(e){
+  if(e.key !== "Enter" || state.phase !== "explaining") return;
+  if($("btn-next-q").classList.contains("hidden")) return;
+  if(document.activeElement === $("btn-next-q")) return; /* 原生按鈕 Enter，避免重複觸發 */
+  e.preventDefault();
+  $("btn-next-q").click();
+});
 
 $("btn-next-q").addEventListener("click", function(){
   if(state.idx < state.questions.length - 1){

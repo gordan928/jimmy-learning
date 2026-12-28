@@ -220,6 +220,8 @@
   .step p{ margin:0; font-size:16.5px; line-height:1.75; overflow-wrap:anywhere; }
   .step.s4 p{ font-weight:900; font-size:17.5px; color:#fed7aa; }
   .board-actions{ padding:14px 18px; border-top:1.5px dashed rgba(169,194,236,.35); display:flex; flex-wrap:wrap; gap:10px; }
+  #btn-next-q{ flex:1 1 220px; min-height:58px; font-size:20px; }
+  #btn-next-q:focus-visible{ outline:3px solid #fff; outline-offset:2px; }
 
   /* ---------- weakness analysis ---------- */
   .sec-stats{ display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 16px; }
@@ -399,6 +401,7 @@
         <div class="board-head" id="board-head"></div>
         <div id="board-steps"></div>
         <div class="board-actions">
+          <button type="button" class="btn btn-ghost hidden" id="btn-toggle-explain">看解析</button>
           <button type="button" class="btn btn-ghost" id="btn-next-step">下一步解析</button>
           <button type="button" class="btn btn-green hidden" id="btn-next-q">下一題</button>
         </div>
@@ -564,6 +567,20 @@ function saveDone(scopeId, score){
    pull-merge-push：以 id 去重合併、ts 新→舊排序；pull 失敗絕不 push；
    空資料不覆蓋雲端；push 前再 pull 一次合併。每 5 秒輪詢。 */
 var SCORES_API = "https://jimmy-plan-state-api.gordan928.workers.dev";
+/* 成績清除標記：此時間（含）以前的成績一律丟棄，舊裝置本機舊記錄不會再推回雲端。
+   雲端 plan 亦帶 clearedAt，兩邊取較大者；進度長條 seenAll 由成績推導，隨之歸零。 */
+var SCORES_CLEARED_AT = 1798424078427;
+var SCORES_EPOCH_KEY = "jimmy_earth_scores_epoch_v1";
+function scoresEpoch(){
+  var e = SCORES_CLEARED_AT;
+  try{ e = Math.max(e, parseInt(localStorage.getItem(SCORES_EPOCH_KEY),10)||0); }catch(err){}
+  return e;
+}
+function adoptEpoch(clearedAt){
+  if(!clearedAt || clearedAt <= scoresEpoch()) return;
+  try{ localStorage.setItem(SCORES_EPOCH_KEY, String(clearedAt)); }catch(e){}
+  try{ localStorage.removeItem(LS_KEY); }catch(e){} /* 完成標記一併歸零 */
+}
 var SCORES_PW = "1234";
 var scoresExpanded = false;
 var scoresPushing = false, scoresPushQueued = false, scoresPushTmr = null;
@@ -571,7 +588,9 @@ var scoresPushing = false, scoresPushQueued = false, scoresPushTmr = null;
 function loadScores(){
   try{
     var a = JSON.parse(localStorage.getItem(SCORES_KEY));
-    return Array.isArray(a) ? a : [];
+    if(!Array.isArray(a)) return [];
+    var ep = scoresEpoch();
+    return a.filter(function(r){ return r && (r.ts||0) > ep; });
   }catch(e){ return []; }
 }
 function saveScores(a){
@@ -579,8 +598,9 @@ function saveScores(a){
 }
 function mergeScores(local, cloud){
   var byId = {};
+  var ep = scoresEpoch();
   (cloud||[]).concat(local||[]).forEach(function(r){
-    if(r && r.id) byId[r.id] = r;
+    if(r && r.id && (r.ts||0) > ep) byId[r.id] = r;
   });
   return Object.keys(byId).map(function(k){ return byId[k]; })
     .sort(function(a,b){ return (b.ts||0)-(a.ts||0); }).slice(0,50);
@@ -702,7 +722,7 @@ function unwrapScores(j){
   var d = (j.state && typeof j.state==="object") ? j.state
         : (j.data && typeof j.data==="object" && !Array.isArray(j.data)) ? j.data : j;
   if(!Array.isArray(d.scores)) throw new Error("scores format");
-  return d.scores;
+  return {scores:d.scores, clearedAt:d.clearedAt||0};
 }
 function pullScoresCloud(){
   return fetch(SCORES_API+"/earth-scores-state?t="+Date.now(), {cache:"no-store"})
@@ -711,7 +731,8 @@ function pullScoresCloud(){
       return r.json();
     }).then(function(j){
       var cloud = unwrapScores(j);
-      return {cloud: cloud, present: !!cloud};
+      if(cloud) adoptEpoch(cloud.clearedAt);
+      return {cloud: cloud ? cloud.scores : null, present: !!cloud};
     });
 }
 function pushScoresNow(){
@@ -721,8 +742,7 @@ function pushScoresNow(){
     var merged = mergeScores(loadScores(), fresh.cloud || []);
     saveScores(merged); renderScores();
     if(!merged.length && fresh.cloud && fresh.cloud.length) throw new Error("empty local");
-    if(!merged.length){ scoresSt("☁️ 已同步 "+scoresNowT()); return null; }
-    var body = JSON.stringify({password:SCORES_PW, plan:{v:1, scores:merged}});
+    var body = JSON.stringify({password:SCORES_PW, plan:{v:2, clearedAt:scoresEpoch(), scores:merged}});
     return fetch(SCORES_API+"/earth-scores-config", {
       method:"POST",
       keepalive: new Blob([body]).size <= 60000,
@@ -755,7 +775,8 @@ function pullScores(){
     saveScores(merged); renderScores();
     scoresSt("☁️ 已同步 "+scoresNowT());
     /* 雲端尚無資料但本機有成績：推上去建立雲端；本機比雲端多也補推 */
-    if(merged.length && (!f.present || merged.length > (f.cloud||[]).length)) scheduleScoresPush(500);
+    if((merged.length && (!f.present || merged.length > (f.cloud||[]).length)) ||
+       (f.present && merged.length < (f.cloud||[]).length)) scheduleScoresPush(500);
   }).catch(function(e){
     scoresSt("⚠️ 無法連線雲端（顯示本機成績）");
   });
@@ -1008,13 +1029,22 @@ $("btn-submit").addEventListener("click", function(){
     d.innerHTML = '<span class="step-t">' + st[1] + '</span><p>' + esc(st[2]) + '</p>';
     wrap.appendChild(d);
   });
-  state.stepsShown = 0;
-  revealStep(); /* 先揭示第一步 */
+  /* 答對且有把握：解析收合，直接下一題；答錯/猜/不確定：解析全展開 */
+  var collapsed = correct && state.conf === "sure";
+  Array.prototype.forEach.call(wrap.children, function(el){ el.classList.remove("hidden"); });
+  state.stepsShown = wrap.children.length;
+  wrap.classList.toggle("hidden", collapsed);
+  var toggleBtn = $("btn-toggle-explain");
+  toggleBtn.classList.toggle("hidden", !collapsed);
+  toggleBtn.textContent = "看解析";
+  $("btn-next-step").classList.add("hidden");
+  $("btn-next-q").classList.remove("hidden");
   var isLast = state.idx === state.questions.length - 1;
-  $("btn-next-q").textContent = isLast
+  $("btn-next-q").textContent = (isLast
     ? (state.mode==="reinforce" ? "看加強結果" : "看結果與檢討")
-    : "下一題";
+    : "下一題") + "（Enter）";
   board.scrollIntoView({behavior:"smooth", block:"nearest"});
+  setTimeout(function(){ $("btn-next-q").focus({preventScroll:true}); }, 60);
 });
 
 function revealStep(){
@@ -1031,6 +1061,22 @@ function revealStep(){
   }
 }
 $("btn-next-step").addEventListener("click", revealStep);
+
+$("btn-toggle-explain").addEventListener("click", function(){
+  var wrap = $("board-steps");
+  var show = wrap.classList.contains("hidden");
+  wrap.classList.toggle("hidden", !show);
+  this.textContent = show ? "收合解析" : "看解析";
+  if(!show) $("btn-next-q").focus({preventScroll:true});
+});
+
+document.addEventListener("keydown", function(e){
+  if(e.key !== "Enter" || state.phase !== "explaining") return;
+  if($("btn-next-q").classList.contains("hidden")) return;
+  if(document.activeElement === $("btn-next-q")) return; /* 原生按鈕 Enter，避免重複觸發 */
+  e.preventDefault();
+  $("btn-next-q").click();
+});
 
 $("btn-next-q").addEventListener("click", function(){
   if(state.idx < state.questions.length - 1){
