@@ -704,7 +704,7 @@ function startQuiz(scope, mode, customQuestions){
   if(customQuestions){ state.questions = customQuestions; }
   else if(scope.id === "all"){
     state.questions = shuffled([].concat.apply([], scope.secs.map(function(s){
-      return shuffled(QUESTIONS.filter(function(q){return q.s===s;})).slice(0,10);
+      return shuffled(QUESTIONS.filter(function(q){return q.s===s;})).slice(0, Math.floor((scope.draw||30)/scope.secs.length) + (scope.secs.indexOf(s) < ((scope.draw||30)%scope.secs.length) ? 1 : 0));
     })));
   } else {
     state.questions = shuffled(QUESTIONS.filter(function(q){
@@ -1205,8 +1205,29 @@ $("btn-scores-toggle").addEventListener("click", function(){
   scoresExpanded = !scoresExpanded;
   renderScores();
 });
+/* 深連結：?section=節別&count=N 自動開始該節練習 */
+var DEEP_LINK_ALIASES = {"all":"all","全範圍":"all","doppler":"4-5","都卜勒":"4-5","4-5":"4-5","energy":"5","能量":"5","5":"5","quantum":"6","量子":"6","量子現象":"6","6":"6"};
+function startFromDeepLink(){
+  try{
+    var params = new URLSearchParams(window.location.search);
+    var sec = params.get("section");
+    if(!sec) return;
+    var id = DEEP_LINK_ALIASES[sec] || sec;
+    var sc = null;
+    SCOPES.forEach(function(x){ if(x.id===id || x.tag===sec || x.name===sec) sc=x; });
+    if(!sc) return;
+    var pool = QUESTIONS.filter(function(q){ return sc.secs.indexOf(q.s)!==-1; }).length;
+    var count = parseInt(params.get("count"),10);
+    if(!count || count<1) count = sc.draw || 25;
+    count = Math.min(count, pool);
+    var scoped = {}; for(var k in sc) scoped[k]=sc[k]; scoped.draw=count;
+    startQuiz(scoped, "main");
+  }catch(e){}
+}
+
 renderHome();
 pullScores();
+startFromDeepLink();
 setInterval(pullScores, 5000);
 </script>
 </body>
