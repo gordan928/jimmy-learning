@@ -558,6 +558,20 @@ function saveDone(scopeId, score){
    pull-merge-push：以 id 去重合併、ts 新→舊排序；pull 失敗絕不 push；
    空資料不覆蓋雲端；push 前再 pull 一次合併。每 5 秒輪詢。 */
 var SCORES_API = "https://jimmy-plan-state-api.gordan928.workers.dev";
+/* 成績清除標記：此時間（含）以前的成績一律丟棄，舊裝置本機舊記錄不會再推回雲端。
+   雲端 plan 亦帶 clearedAt，兩邊取較大者；進度長條 seenAll 由成績推導，隨之歸零。 */
+var SCORES_CLEARED_AT = 1798420100201;
+var SCORES_EPOCH_KEY = "jimmy_physics_scores_epoch_v1";
+function scoresEpoch(){
+  var e = SCORES_CLEARED_AT;
+  try{ e = Math.max(e, parseInt(localStorage.getItem(SCORES_EPOCH_KEY),10)||0); }catch(err){}
+  return e;
+}
+function adoptEpoch(clearedAt){
+  if(!clearedAt || clearedAt <= scoresEpoch()) return;
+  try{ localStorage.setItem(SCORES_EPOCH_KEY, String(clearedAt)); }catch(e){}
+  try{ localStorage.removeItem(LS_KEY); }catch(e){} /* 完成標記一併歸零 */
+}
 var SCORES_PW = "1234";
 var scoresExpanded = false;
 var scoresPushing = false, scoresPushQueued = false, scoresPushTmr = null;
@@ -565,7 +579,9 @@ var scoresPushing = false, scoresPushQueued = false, scoresPushTmr = null;
 function loadScores(){
   try{
     var a = JSON.parse(localStorage.getItem(SCORES_KEY));
-    return Array.isArray(a) ? a : [];
+    if(!Array.isArray(a)) return [];
+    var ep = scoresEpoch();
+    return a.filter(function(r){ return r && (r.ts||0) > ep; });
   }catch(e){ return []; }
 }
 function saveScores(a){
@@ -573,8 +589,9 @@ function saveScores(a){
 }
 function mergeScores(local, cloud){
   var byId = {};
+  var ep = scoresEpoch();
   (cloud||[]).concat(local||[]).forEach(function(r){
-    if(r && r.id) byId[r.id] = r;
+    if(r && r.id && (r.ts||0) > ep) byId[r.id] = r;
   });
   return Object.keys(byId).map(function(k){ return byId[k]; })
     .sort(function(a,b){ return (b.ts||0)-(a.ts||0); }).slice(0,50);
@@ -681,7 +698,7 @@ function unwrapScores(j){
   var d = (j.state && typeof j.state==="object") ? j.state
         : (j.data && typeof j.data==="object" && !Array.isArray(j.data)) ? j.data : j;
   if(!Array.isArray(d.scores)) throw new Error("scores format");
-  return d.scores;
+  return {scores:d.scores, clearedAt:d.clearedAt||0};
 }
 function pullScoresCloud(){
   return fetch(SCORES_API+"/physics-scores-state?t="+Date.now(), {cache:"no-store"})
@@ -690,7 +707,8 @@ function pullScoresCloud(){
       return r.json();
     }).then(function(j){
       var cloud = unwrapScores(j);
-      return {cloud: cloud, present: !!cloud};
+      if(cloud) adoptEpoch(cloud.clearedAt);
+      return {cloud: cloud ? cloud.scores : null, present: !!cloud};
     });
 }
 function pushScoresNow(){
@@ -700,8 +718,7 @@ function pushScoresNow(){
     var merged = mergeScores(loadScores(), fresh.cloud || []);
     saveScores(merged); renderScores();
     if(!merged.length && fresh.cloud && fresh.cloud.length) throw new Error("empty local");
-    if(!merged.length){ scoresSt("☁️ 已同步 "+scoresNowT()); return null; }
-    var body = JSON.stringify({password:SCORES_PW, plan:{v:1, scores:merged}});
+    var body = JSON.stringify({password:SCORES_PW, plan:{v:2, clearedAt:scoresEpoch(), scores:merged}});
     return fetch(SCORES_API+"/physics-scores-config", {
       method:"POST",
       keepalive: new Blob([body]).size <= 60000,
@@ -734,7 +751,8 @@ function pullScores(){
     saveScores(merged); renderScores();
     scoresSt("☁️ 已同步 "+scoresNowT());
     /* 雲端尚無資料但本機有成績：推上去建立雲端；本機比雲端多也補推 */
-    if(merged.length && (!f.present || merged.length > (f.cloud||[]).length)) scheduleScoresPush(500);
+    if((merged.length && (!f.present || merged.length > (f.cloud||[]).length)) ||
+       (f.present && merged.length < (f.cloud||[]).length)) scheduleScoresPush(500);
   }).catch(function(e){
     scoresSt("⚠️ 無法連線雲端（顯示本機成績）");
   });
