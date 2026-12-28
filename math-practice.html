@@ -321,10 +321,10 @@
 
   <!-- ================= HOME ================= -->
   <section id="view-home">
-    <span class="badge">正式版預覽・未上線</span>
+    
     <h1>Jimmy 數學練習<br>第 4 章 <span class="hl">直線與圓</span></h1>
     <p class="sub">翰林版高一上・4-1 直線方程式／4-2 直線方程式的應用／4-3 圓與直線的關係。題庫共 231 題（4-1 47 題、4-2 79 題、4-3 105 題），皆拆自各校段考原卷，每題標明來源。</p>
-    <div class="sample-note"><b>正式版預覽，還沒上線。</b>題目拆自 11 份各校原卷（多選／填充改為四選一，保留原意），答案逐題核對；疑慮題已排除。每次隨機抽題，錯題加強從題庫挑同節相似題。</div>
+    <div class="sample-note">題目拆自 11 份各校原卷（多選／填充改為四選一，保留原意），答案逐題核對；疑慮題已排除。每次隨機抽題，錯題加強從題庫挑同節相似題。</div>
 
     <h2>選範圍開始</h2>
     <div class="scope-grid" id="scope-grid"></div>
@@ -510,12 +510,44 @@ function todayStr(){
   return d.getFullYear()+"/"+(d.getMonth()+1)+"/"+d.getDate();
 }
 function loadDone(){
-  try{ return JSON.parse(localStorage.getItem(LS_KEY)) || {}; }catch(e){ return {}; }
+  var all;
+  try{ all = JSON.parse(localStorage.getItem(LS_KEY)) || {}; }catch(e){ all = {}; }
+  /* 成績已清空（或清除標記以前的舊標記）：完成標記一律清掉，不顯示已完成 */
+  var ep = (typeof scoresEpoch === "function") ? scoresEpoch() : 0;
+  var changed = false;
+  Object.keys(all).forEach(function(k){
+    if(ep && (!all[k] || !all[k].ts || all[k].ts <= ep)){ delete all[k]; changed = true; }
+  });
+  if(typeof loadScores === "function" && !loadScores().length){
+    if(Object.keys(all).length) changed = true;
+    all = {};
+  }
+  if(changed){ try{ localStorage.setItem(LS_KEY, JSON.stringify(all)); }catch(e){} }
+  return all;
+}
+function doneFromScores(){
+  /* 已完成徽章以成績記錄為準：成績空就不顯示，雲端拉回後自動恢復 */
+  var done = {};
+  loadScores().forEach(function(r){
+    if(r && r.scopeId && !done[r.scopeId])
+      done[r.scopeId] = {score:r.score, date:String(r.date||"").split(" ")[0]};
+  });
+  return done;
+}
+function refreshDoneBadges(){
+  var done = doneFromScores();
+  document.querySelectorAll(".scope-card[data-scope-id]").forEach(function(card){
+    var el = card.querySelector(".done");
+    if(!el) return;
+    var d = done[card.getAttribute("data-scope-id")];
+    if(d){ el.textContent = "✓ 已完成・" + d.score + " 分・" + d.date; el.classList.remove("hidden"); }
+    else { el.textContent = ""; el.classList.add("hidden"); }
+  });
 }
 function saveDone(scopeId, score){
   try{
     var all = loadDone();
-    all[scopeId] = {score:score, date:todayStr()};
+    all[scopeId] = {score:score, date:todayStr(), ts:Date.now()};
     localStorage.setItem(LS_KEY, JSON.stringify(all));
   }catch(e){}
 }
@@ -612,6 +644,7 @@ function updateProgress(){
 }
 function renderScores(){
   updateProgress();
+  refreshDoneBadges();
   var list = $("scores-list"); if(!list) return;
   var scores = loadScores();
   var btn = $("btn-scores-toggle");
@@ -746,17 +779,18 @@ function show(view){
 
 /* ================= 首頁 ================= */
 function renderHome(){
-  var done = loadDone();
+  loadDone(); /* 清掉成績清空後殘留的舊完成標記 */
+  var done = doneFromScores();
   var grid = $("scope-grid");
   grid.innerHTML = "";
   SCOPES.forEach(function(sc){
     var btn = document.createElement("button");
     btn.type = "button";
     btn.className = "scope-card" + (sc.id==="all" ? " all" : "");
-    var doneHtml = "";
-    if(done[sc.id]){
-      doneHtml = '<span class="done">✓ 已完成・' + done[sc.id].score + ' 分・' + esc(done[sc.id].date) + '</span>';
-    }
+    btn.setAttribute("data-scope-id", sc.id);
+    var doneHtml = done[sc.id]
+      ? '<span class="done">✓ 已完成・' + done[sc.id].score + ' 分・' + esc(done[sc.id].date) + '</span>'
+      : '<span class="done hidden"></span>';
     var prog = progressFor(sc.secs, seenQids());
     btn.innerHTML =
       '<span class="go">→</span>' +
